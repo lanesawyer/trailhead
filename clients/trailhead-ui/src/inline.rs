@@ -729,30 +729,30 @@ mod tests {
     #[test]
     fn a_click_turns_the_text_into_an_input_holding_it_with_the_keyboard() {
         let mut app = app();
-        let (root, input) = text(&mut app, "Fix the board", 1.0);
+        let (root, input) = text(&mut app, "Paint a fence", 1.0);
         assert_eq!((mode(&app, root), display_of(&mut app, Part::Editor)), (InlineMode::Reading, Display::None));
         click(&mut app, root);
         assert_eq!(mode(&app, root), InlineMode::Editing);
         assert_eq!(display_of(&mut app, Part::Editor), Display::Flex);
         assert_eq!(display_of(&mut app, Part::Shown), Display::None);
-        assert_eq!(app.world().get::<EditableText>(input).unwrap().value().to_string(), "Fix the board");
+        assert_eq!(app.world().get::<EditableText>(input).unwrap().value().to_string(), "Paint a fence");
         assert_eq!(app.world().resource::<InputFocus>().get(), Some(input));
     }
 
     #[test]
     fn enter_saves_a_one_line_text_and_says_it_is_saving() {
         let mut app = app();
-        let (root, input) = text(&mut app, "Fix the board", 1.0);
+        let (root, input) = text(&mut app, "Paint a fence", 1.0);
         assert!(!app.world().get::<EditableText>(input).unwrap().allow_newlines);
         click(&mut app, root);
-        type_in(&mut app, input, "Fix the card");
+        type_in(&mut app, input, "Paint a gate");
         enter(&mut app, input);
-        assert_eq!(edits(&app), vec![("Fix the board".to_string(), "Fix the card".to_string())]);
+        assert_eq!(edits(&app), vec![("Paint a fence".to_string(), "Paint a gate".to_string())]);
         assert_eq!(mode(&app, root), InlineMode::Saving);
         assert_eq!(display_of(&mut app, Part::Saving), Display::Flex);
         assert_eq!(display_of(&mut app, Part::Editor), Display::None);
         let value = app.world_mut().query::<(&Part, &Text)>().iter(app.world()).find(|(p, _)| **p == Part::Value);
-        assert_eq!(value.unwrap().1.0, "Fix the card");
+        assert_eq!(value.unwrap().1.0, "Paint a gate");
         // The keyboard goes back, so the blur that follows saves nothing twice.
         blur(&mut app, input);
         assert_eq!(edits(&app).len(), 1);
@@ -846,7 +846,7 @@ mod tests {
     #[test]
     fn the_input_types_at_the_size_of_the_text_it_stands_in_for() {
         let mut app = app();
-        app.world_mut().commands().spawn_scene(inline_text_sized("Fix the board", "", 1.0, size::TITLE));
+        app.world_mut().commands().spawn_scene(inline_text_sized("Paint a fence", "", 1.0, size::TITLE));
         settle(&mut app);
         let world = app.world_mut();
         let input = world.query_filtered::<&TextFont, With<InlineInput>>().single(world).unwrap().font_size;
@@ -1062,10 +1062,10 @@ mod tests {
     #[test]
     fn a_value_being_saved_is_dimmed_until_the_caller_answers() {
         let mut app = app();
-        let (root, input) = text(&mut app, "Fix the board", 1.0);
+        let (root, input) = text(&mut app, "Paint a fence", 1.0);
         assert_eq!(value_color(&mut app), Some(token::TEXT));
         click(&mut app, root);
-        type_in(&mut app, input, "Fix the card");
+        type_in(&mut app, input, "Paint a gate");
         enter(&mut app, input);
         assert_eq!(mode(&app, root), InlineMode::Saving);
         assert_eq!(value_color(&mut app), Some(token::TEXT_DIM));
@@ -1102,7 +1102,7 @@ mod tests {
                 n.0 += changed.iter().count() + notices.iter().count();
             },
         );
-        text(&mut app, "Fix the board", 1.0);
+        text(&mut app, "Paint a fence", 1.0);
         app.world_mut().commands().spawn_scene(inline_field(
             "Priority",
             vec!["P1".into(), "P2".into()],
@@ -1144,14 +1144,14 @@ mod tests {
         settle(&mut app);
         let body = app.world().get::<crate::ModalSlots>(modal).unwrap().body;
         let root =
-            app.world_mut().commands().spawn_scene(inline_text("Fix the board", "", 1.0)).insert(ChildOf(body)).id();
+            app.world_mut().commands().spawn_scene(inline_text("Paint a fence", "", 1.0)).insert(ChildOf(body)).id();
         settle(&mut app);
         let input = app.world_mut().query_filtered::<Entity, With<InlineInput>>().single(app.world()).unwrap();
         click(&mut app, root);
         type_in(&mut app, input, "Something else");
         escape(&mut app, input);
         assert_eq!(mode(&app, root), InlineMode::Reading);
-        assert_eq!(app.world().get::<InlineText>(root).unwrap().value(), "Fix the board");
+        assert_eq!(app.world().get::<InlineText>(root).unwrap().value(), "Paint a fence");
         assert!(app.world().get_entity(modal).is_ok(), "the modal is still open");
         assert!(edits(&app).is_empty());
     }

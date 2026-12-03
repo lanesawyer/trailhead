@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn an_options_words_stay_on_one_line_so_the_popup_fits_its_rows() {
         let mut app = app();
-        let options = vec!["all".to_string(), "factory/trail-1121-a2".to_string()];
+        let options = vec!["all".to_string(), "release/build-1121-a2".to_string()];
         app.world_mut().commands().spawn_scene(select(options, Some(0), 8));
         settle(&mut app);
         let world = app.world_mut();
@@ -790,7 +790,7 @@ mod tests {
     #[test]
     fn a_caption_cut_off_at_the_selects_width_ends_with_an_ellipsis() {
         let mut app = app();
-        let long = "factory/trail-1121-a2-with-a-long-name".to_string();
+        let long = "release/build-1121-a2-with-a-long-name".to_string();
         let options = vec![long.clone(), "all".to_string()];
         let select = app.world_mut().commands().spawn_scene(select(options.clone(), Some(0), 8)).id();
         settle(&mut app);
@@ -834,7 +834,7 @@ mod tests {
     #[test]
     fn a_select_that_hugs_its_cut_caption_keeps_it_cut_and_does_not_cut_it_further() {
         let mut app = app();
-        let long = "factory/trail-1121-a2-with-a-long-name".to_string();
+        let long = "release/build-1121-a2-with-a-long-name".to_string();
         app.world_mut().commands().spawn_scene(select(vec![long, "all".to_string()], Some(0), 8));
         settle(&mut app);
         lay_out(&mut app, 100.0, 300.0);

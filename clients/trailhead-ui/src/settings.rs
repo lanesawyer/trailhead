@@ -240,7 +240,7 @@ mod tests {
         let words = texts(&app, with);
         let expected = [("Appearance", true), ("value", true), ("Desktop follows your desktop.", true)];
         assert_eq!(words, expected.map(|(w, s)| (w.to_string(), s)));
-        let without = spawn(&mut app, setting("Signed in as", "", bsn_list! { @text_dim("lane", size::BODY) }));
+        let without = spawn(&mut app, setting("Signed in as", "", bsn_list! { @text_dim("someone", size::BODY) }));
         assert_eq!(texts(&app, without).last(), Some(&(String::new(), false)), "an empty note is hidden");
         let node = app.world().get::<Node>(with).unwrap();
         assert_eq!((node.flex_direction, node.row_gap), (FlexDirection::Column, px(space::STACKED)));

@@ -634,7 +634,7 @@ mod tests {
             .init_asset::<bevy::text::Font>()
             .init_asset::<Image>()
             .add_systems(Update, paint_nav_items);
-        let item = app.world_mut().commands().spawn_scene(rail_item(Icon::Kanban, "Lookout")).id();
+        let item = app.world_mut().commands().spawn_scene(rail_item(Icon::Kanban, "Gallery")).id();
         app.world_mut().flush();
         app.update();
         assert_eq!(app.world().get::<ButtonVariant>(item), Some(&ButtonVariant::Plain));

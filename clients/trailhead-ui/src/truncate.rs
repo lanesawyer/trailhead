@@ -109,7 +109,7 @@ mod tests {
         let mut app = App::new();
         app.add_systems(Update, fit_truncated);
         let row = app.world_mut().spawn((Node { column_gap: px(4), ..default() }, computed(100.0))).id();
-        let full = "Sawyer Suite Tasks and more";
+        let full = "Garden Plans Notes and more";
         let caption = app
             .world_mut()
             .spawn((Text::new(full), Truncated { full: full.into(), size: size::BODY }, computed(0.0), ChildOf(row)))
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn a_laid_out_row_cuts_its_text_to_the_same_words_under_any_text_size() {
-        let full = "Sawyer Suite Tasks and more";
+        let full = "Garden Plans Notes and more";
         let cut = |scale: f32, ui_scale: f32| {
             let mut app = crate::layout_test::layout_app(scale, ui_scale);
             app.add_systems(Update, fit_truncated);
