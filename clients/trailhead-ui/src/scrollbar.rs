@@ -1,13 +1,13 @@
 //! A scrollbar along one edge of a scrolling area: [`scrollbar`] for the area and the way it scrolls.
 //!
-//! A vertical one lies just outside the area's right edge, in the padding of the node that holds the area, so the area is as wide with it as without and the spacing left and right stays equal; a horizontal one along the bottom (a board of columns).
+//! A vertical one lies just outside the area's right edge, in the padding of the node that holds the area, so the area is as wide with it as without and the spacing left and right stays equal; a horizontal one along the bottom (a row of columns).
 //! Spawn it as a child of the node that holds the area; that node needs `space::PANEL_INSET` of padding on the right,
 //! which the bar sits in the middle of, the same gap on either side of it.
 //! It takes its color from feathers' scrollbar tokens. It shows only while the area overflows and the pointer is over
 //! the area or the bar (anywhere in the node holding both) and inside the window, or while its thumb is being dragged,
-//! which carries on past the holder's edge (TRAIL-1145). It fades in and out over [`SCROLLBAR_FADE_IN`] and [`SCROLLBAR_FADE_OUT`]: its
+//! which carries on past the holder's edge. It fades in and out over [`SCROLLBAR_FADE_IN`] and [`SCROLLBAR_FADE_OUT`]: its
 //! colors are the theme's with their alpha scaled. It starts hidden: shown from the start, it was drawn for a frame before its area's
-//! height was known, a flash on every page that opens (TRAIL-1139).
+//! height was known, a flash on every page that opens.
 
 use bevy::ecs::template::EntityTemplate;
 use bevy::feathers::controls::FeathersScrollbar;

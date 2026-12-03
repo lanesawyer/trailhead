@@ -10,7 +10,7 @@
 //! - [`spawn_settings_tabs`]: a settings modal with pages, its tabs down the side (under [`crate::tab_heading`]s when
 //!   they come in groups) and the page shown beside them.
 //!
-//! A list of toggles stacked bare, with nothing between them, read as one block of text (TRAIL-1610); in a section
+//! A list of toggles stacked bare, with nothing between them, read as one block of text; in a section
 //! they stand a row apart under their heading.
 
 use bevy::prelude::*;

@@ -105,7 +105,7 @@ impl<M: Clone + PartialEq> Keyed<M> {
         // Detach what leaves a parent before any parent is given its new children. `replace_children` adds a child that
         // belongs elsewhere without updating its old parent's list, so if the new parent came first, the old parent's
         // own `replace_children` would see the child still listed there and take it away from its new parent too,
-        // leaving it parentless at the window's top left (TRAIL-1009). `detach_children` only touches children still
+        // leaving it parentless at the window's top left. `detach_children` only touches children still
         // pointing at that parent.
         for (parent, order) in &orders {
             if let Some(old) = self.orders.get(parent) {

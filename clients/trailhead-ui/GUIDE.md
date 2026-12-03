@@ -1,19 +1,22 @@
 # The trailhead-ui kit: a guide for building views
 
 This is the source of truth for how views are built from the kit: what it has, how each piece is used and updated,
-and the rules that keep apps built on it consistent. It lives in the crate so that it matches the revision you build
-against: an app that pins `trailhead` at a git revision reads the copy cargo checked out at that revision
-(`~/.cargo/git/checkouts/trailhead-*/<rev>/clients/trailhead-ui/GUIDE.md`). Everything here was checked against the
-code at the revision it sits in; if the two disagree, the code is right and this file has a bug.
+and the rules that keep apps built on it consistent. It lives in the crate so that it matches the version you build
+against: an app reads the copy cargo fetched for the version or git revision it depends on (for a git dependency on
+the Trailhead repository, `~/.cargo/git/checkouts/trailhead-*/<rev>/clients/trailhead-ui/GUIDE.md`). Everything here
+was checked against the code at the revision it sits in; if the two disagree, the code is right and this file has a
+bug.
 
-An app written for the Trailhead shell also reads `clients/trailhead-shell/GUIDE.md`, which covers the contract with
-the shell, the connection to the server and testing an app. This file is only about views.
+An app written for the Trailhead shell, which is in the same repository, also reads `clients/trailhead-shell/GUIDE.md`,
+which covers the contract with the shell, the connection to its server and testing an app. This file is only about
+views.
 
 ## 1. What the kit is
 
 The kit is the `trailhead-ui` crate (`clients/trailhead-ui/src/`, MIT OR Apache-2.0): every control and surface an
 app's views are built from, one widget to a file, all re-exported from `lib.rs`. It is built on Bevy 0.20's
-`bevy_feathers` and `bevy_ui_widgets`, and it knows nothing of Trailhead.
+`bevy_feathers` and `bevy_ui_widgets`, and any Bevy app can use it. It is developed in the Trailhead repository, and
+Trailhead's apps (its shell and the apps in it) are its first users, but it knows nothing of Trailhead.
 
 ### The one rule: use a widget, or grow one
 
@@ -31,13 +34,14 @@ Before you write a `Node` with a background, a button, a dropdown or a text styl
   building one, look in the other views for the same shape.
 
 **Who changes the kit.** An app's author does not edit the kit to unblock an app. When an app needs something the kit
-lacks, that is a task in the kit's queue (TRAIL-888) in the `trailhead` repo; a maintainer of the kit builds it, a
-person reviews it, and the app's task waits for it and for the apps repo's pin to move. In the `trailhead` repo itself,
-the agents and people working on the kit change it under the rules in this file. A lint in the apps repo refuses any
-UI code that is not the kit's, so an app cannot work around a missing widget (see section 6).
+lacks, the kit grows it in its own repository, under the rules in this file, and the app waits for it and moves to the
+version that has it. For Trailhead's apps that is a task in the kit's queue (TRAIL-888) in the `trailhead` repo: a
+maintainer of the kit builds it, a person reviews it, and the app's task waits for it and for the apps repo's pin to
+move. The kit's lint (section 6), run from an app's tests, refuses UI code that is not the kit's, so an app that runs
+it cannot work around a missing widget.
 
-Much of the kit is ported from Lane's `bevy-data-explorer` (`src/widgets/`, on GitHub at
-lanesawyer/bevy-data-explorer). Porting a widget from there is better than writing a new one.
+Much of the kit is ported from `bevy-data-explorer` (`src/widgets/`, on GitHub at lanesawyer/bevy-data-explorer).
+Porting a widget from there is better than writing a new one.
 
 ### The three shapes a widget comes in
 

@@ -221,7 +221,7 @@ fn follow_window(mut changed: MessageReader<WindowThemeChanged>, mut appearance:
 /// to its background, which shows wherever no node is drawn.
 fn wear(appearance: Res<Appearance>, painted: Res<Painted>, mut theme: ResMut<UiTheme>, mut clear: ResMut<ClearColor>) {
     // A change in the very first frame counts too: the desktop can answer before that frame's update runs, and
-    // nothing changes the appearance again after it (TRAIL-1615).
+    // nothing changes the appearance again after it.
     if appearance.is_changed() {
         let worn = appearance.wear(&painted.0);
         clear.0 = worn.color(&token::SURFACE_WINDOW);

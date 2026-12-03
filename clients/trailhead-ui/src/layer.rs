@@ -1,7 +1,7 @@
 //! Which surface is over which, for both drawing and clicks.
 //!
 //! An app's page fills the window and is spawned after the overlays, so an overlay without a `GlobalZIndex` loses every
-//! click to it even though it draws on top (TRAIL-776). Every overlay takes its layer from here.
+//! click to it even though it draws on top. Every overlay takes its layer from here.
 
 /// An app's page, the surface that fills the window, and its header.
 pub const PAGE: i32 = 0;

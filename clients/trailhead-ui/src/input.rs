@@ -3,7 +3,7 @@
 //! Feathers' container is one row high, so it is let grow to hold the lines asked for, and it fills the width of
 //! whatever holds it (a [`super::field`]). It never grows shorter than [`extent::CONTROL_HEIGHT`], so a one-line
 //! input is as tall as the button or select beside it: grown to its text alone, it was a thin strip beside them
-//! (TRAIL-1610). More than one line allows newlines and breaks at word boundaries.
+//!. More than one line allows newlines and breaks at word boundaries.
 //! [`text_input_sized`] types at another of [`super::size`]'s sizes, so an input can stand in for a text of that size.
 //! Enter in a one-line input triggers [`TextEntered`] on its text entity, which is how a form submits from the
 //! keyboard; the kit's own inline text saves on it too.

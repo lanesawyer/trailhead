@@ -4,7 +4,7 @@
 //! caller fills with nodes placed absolutely (`left` and `top` in UI pixels from the content's origin). The view is
 //! the root's [`Canvas`]: how far the content is panned, and how far zoomed. Clicks on what lies on the canvas reach
 //! it as they would anywhere; a press that moves further than [`DRAG_THRESHOLD`] pans instead, and is no longer a press,
-//! so the release that ends it activates nothing (the rule `reorder.rs` set, TRAIL-1621).
+//! so the release that ends it activates nothing (the rule `reorder.rs` set).
 //!
 //! The wheel zooms about the pointer, between [`CANVAS_MIN_ZOOM`] and [`CANVAS_MAX_ZOOM`]; a sideways swipe pans.
 //! The kit's one wheel observer (`scroll.rs`) routes it: it walks up from what the pointer is over to the nearest of

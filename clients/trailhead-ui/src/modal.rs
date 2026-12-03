@@ -14,7 +14,7 @@
 //! - **Never taller than the window.** The frame is capped to [`extent::MODAL_MAX_HEIGHT_VH`] of the window and only the body
 //!   scrolls, with the kit's scrollbar, so the footer (Save, Cancel) stays in view.
 //! - **Inset like a panel.** The dialog's padding is [`space::PANEL_INSET`], not feathers' narrower one, so the body's
-//!   scrollbar sits in it as it does in every panel instead of hanging over the edge (TRAIL-1143).
+//!   scrollbar sits in it as it does in every panel instead of hanging over the edge.
 //! - **Use.** A marker type implements [`Modal`] (title, width); [`open_modal`] spawns it. Once it has spawned,
 //!   [`ModalSlots`] on the root names the [`ModalBody`] to fill, the [`ModalFooter`] for its buttons and the header's
 //!   tools, for controls beside the X. Close it by

@@ -1,18 +1,18 @@
 //! Areas that scroll: [`ScrollBoth`] (both ways, with Shift turning the wheel sideways) and [`ScrollDown`] (down only,
-//! nested in one that scrolls across, such as the columns of a board inside it). Ported in part from
+//! nested in one that scrolls across, such as each column of a row of columns). Ported in part from
 //! bevy-data-explorer's `widgets/scroll.rs`.
 //!
 //! One observer routes every wheel turn. It starts from what the pointer is over and walks up its parents for the
 //! nearest [`ScrollDown`] and the nearest [`ScrollBoth`], then splits the turn between them: down to the column,
-//! across (a touchpad swipe, or Shift + wheel) to the board of columns. Each area handling the event as it bubbled didn't work:
-//! the event names the entity it was fired on, not the ancestor it has reached, so the board never saw its own
-//! (TRAIL-836).
+//! across (a touchpad swipe, or Shift + wheel) to the row of columns. Each area handling the event as it bubbled
+//! didn't work: the event names the entity it was fired on, not the ancestor it has reached, so the row never saw its
+//! own.
 //!
 //! Shift is what a browser and a spreadsheet use, and the only way across for a wheel with no sideways axis of its
 //! own, which is most of them.
 //!
 //! A [`Canvas`](crate::Canvas) takes the wheel too, to zoom: whichever of a canvas and the two areas is nearest the
-//! pointer takes the whole turn, so a list inside a canvas scrolls and a canvas inside a page zooms (TRAIL-1668).
+//! pointer takes the whole turn, so a list inside a canvas scrolls and a canvas inside a page zooms.
 //!
 //! Not `bevy_ui_widgets`' `ScrollArea`, which scrolls only down and would move the area before Shift was noticed.
 //!
@@ -31,13 +31,13 @@ use super::space;
 use crate::canvas::{Canvas, wheel_canvas};
 
 /// The node that holds a panel's scrolling body and its scrollbar, so the bar runs along the body only. It takes the
-/// height the panel has left and may shrink below its content, so the body scrolls (TRAIL-836).
+/// height the panel has left and may shrink below its content, so the body scrolls.
 pub fn scroll_frame() -> impl Bundle {
     (Name::new("scroll frame"), scroll_frame_node(1.0))
 }
 
 /// The [`Node`] of a [`scroll_frame`] that grows by `grow` into the height its parent has left, for a frame that sets
-/// its own growth (a board column's, whose height is its cards') or is spawned in a scene (the modal's).
+/// its own growth (a column's, whose height is its items') or is spawned in a scene (the modal's).
 pub fn scroll_frame_node(grow: f32) -> Node {
     Node { flex_direction: FlexDirection::Column, flex_grow: grow, min_height: px(0), ..default() }
 }
@@ -150,7 +150,7 @@ fn route(shift: bool, wheel: Vec2, has_down: bool) -> Route {
     // With Shift held, a vertical turn goes across; a touchpad's own sideways swipe isn't turned again.
     let wheel = if shift && wheel.x == 0.0 { Vec2::new(wheel.y, 0.0) } else { wheel };
     if has_down {
-        // The column takes the vertical part; the board only the sideways one.
+        // The column takes the vertical part; the row of columns only the sideways one.
         Route { down: (wheel.y != 0.0).then_some(wheel.y), both: Vec2::new(wheel.x, 0.0) }
     } else {
         Route { down: None, both: wheel }
@@ -174,7 +174,7 @@ fn scrolled(from: f32, delta: f32, range: f32) -> f32 {
 
 /// How far past its area content may reach, in physical pixels, and still count as fitting. Layout rounds each edge
 /// to a whole physical pixel, so content that fits can come out a pixel past the area holding it (at any scale
-/// factor, since the rounding is in physical pixels); scrolling that pixel moved a list that fit (TRAIL-1610).
+/// factor, since the rounding is in physical pixels); scrolling that pixel moved a list that fit.
 const ROUNDING_SLACK: f32 = 1.0;
 
 /// How far an area scrolls each way, in UI pixels as [`ScrollPosition`] and `Val::Px` are (larger than logical ones
@@ -233,7 +233,7 @@ mod tests {
     fn over_a_column_the_wheel_scrolls_it_down_and_shift_scrolls_the_board_across() {
         assert_eq!(route(false, Vec2::new(0.0, -3.0), true), Route { down: Some(-3.0), both: Vec2::ZERO });
         assert_eq!(route(true, Vec2::new(0.0, -3.0), true), Route { down: None, both: Vec2::new(-3.0, 0.0) });
-        // A touchpad's sideways swipe goes to the board, and a diagonal one is split.
+        // A touchpad's sideways swipe goes to the row of columns, and a diagonal one is split.
         assert_eq!(route(false, Vec2::new(-5.0, 0.0), true), Route { down: None, both: Vec2::new(-5.0, 0.0) });
         assert_eq!(route(false, Vec2::new(-5.0, -2.0), true), Route { down: Some(-2.0), both: Vec2::new(-5.0, 0.0) });
     }

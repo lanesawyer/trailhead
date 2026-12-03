@@ -93,7 +93,7 @@ pub fn text_truncated(content: impl Into<String>, size: Size) -> impl Scene {
 /// A label in the monospace face at `size`, in a theme color ([`super::token::TEXT`] for the default one), for text where
 /// columns should line up and every character counts: log lines, ids, code. The face is Bevy's built-in one (Fira Mono,
 /// the `default_font` feature), not the system's monospace: finding that needs `system_font_discovery`, which links
-/// fontconfig, and without it the text has no font and lays out 0 tall (TRAIL-1144). The font is set on the text
+/// fontconfig, and without it the text has no font and lays out 0 tall. The font is set on the text
 /// itself, as the others are.
 pub fn text_mono(content: impl Into<String>, size: Size, tone: Token) -> impl Scene {
     let content = content.into();

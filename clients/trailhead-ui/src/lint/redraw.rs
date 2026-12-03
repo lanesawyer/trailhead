@@ -1,4 +1,4 @@
-//! The guard for "a surface is spawned once and updated in place" (TRAIL-880): a scan for the shape of a wholesale
+//! The guard for "a surface is spawned once and updated in place": a scan for the shape of a wholesale
 //! redraw.
 //!
 //! Despawning all of a parent's children and spawning them again whenever something changes flashes the surface,

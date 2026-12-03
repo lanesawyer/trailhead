@@ -68,7 +68,7 @@ pub fn row() -> impl Scene {
 /// A field: `label` above `control` (an input, a select).
 ///
 /// The control is part of the scene rather than a child added after it: the scene's own `Children` replace any added
-/// before it spawns, which left a select orphaned at the window's top left (TRAIL-850).
+/// before it spawns, which left a select orphaned at the window's top left.
 pub fn field(label: impl Into<String>, control: impl SceneList) -> impl Scene {
     let label = label.into();
     bsn! {
