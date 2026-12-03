@@ -3,7 +3,8 @@
 //! - [`button`]: a caption, optionally after an icon, in a [`ButtonKind`]. One `Primary` per surface (New,
 //!   Save); `Danger` for something destructive (cancel, revert); the rest `Normal`.
 //! - [`tool_button`]: an icon alone, with a [`Hint`] saying what it does. `Plain` on cards and lists, where a row
-//!   of backgrounds would be noise; `Normal` in a toolbar.
+//!   of backgrounds would be noise; `Normal` in a toolbar; `Danger`, its icon in the danger color, for something
+//!   that failed or destroys.
 //!
 //! A button that opens a menu is [`super::spawn_icon_menu`], with its chevron. One that acts never has a chevron.
 //!
@@ -17,7 +18,7 @@ use bevy::feathers::tokens;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 
-use super::{Hint, Icon, TextTone, Token, button_icon, icon_text, set_text, space, token};
+use super::{Hint, Icon, TextTone, Token, icon_text, set_text, space, token};
 
 /// A button's caption: feathers' own, pale over a button's gray and on the accent alike.
 pub(crate) const BUTTON_TEXT: Token = Token(tokens::BUTTON_TEXT);
@@ -158,12 +159,13 @@ pub fn button(caption: impl Into<String>, icon: Option<Icon>, kind: ButtonKind) 
     }
 }
 
-/// An icon-only button, with `hint` shown while it's hovered.
+/// An icon-only button, with `hint` shown while it's hovered. A `Danger` one's icon is in the danger color, as a
+/// [`button`]'s caption is.
 pub fn tool_button(icon: Icon, hint: impl Into<String>, kind: ButtonKind) -> impl Scene {
     let hint = hint.into();
     bsn! {
         @FeathersToolButton {
-            @caption: { bsn_list! { @button_icon(icon) } },
+            @caption: { bsn_list! { @toned_icon(icon, kind.caption()) } },
             @variant: { ButtonVariant::from(kind) },
         }
         Hint({ hint })
@@ -211,6 +213,27 @@ mod tests {
         let mut captions = world.query_filtered::<Ref<Text>, With<ButtonCaption>>();
         let caption = captions.single(world).unwrap();
         assert!(!caption.last_changed().is_newer_than(tick, world.read_change_tick()), "the same words aren't written");
+    }
+
+    #[test]
+    fn a_danger_tool_buttons_icon_is_in_the_danger_color() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<Image>();
+        let failed =
+            app.world_mut().commands().spawn_scene(tool_button(Icon::TriangleAlert, "Failed", ButtonKind::Danger)).id();
+        let plain = app.world_mut().commands().spawn_scene(tool_button(Icon::Bell, "Bell", ButtonKind::Plain)).id();
+        app.world_mut().flush();
+        app.update();
+        let tone = |app: &mut App, button: Entity| {
+            let world = app.world_mut();
+            let icon = world.query::<&Children>().get(world, button).unwrap().iter().next().unwrap();
+            world.get::<TextTone>(icon).unwrap().0.clone()
+        };
+        assert_eq!(tone(&mut app, failed), token::STATUS_DANGER);
+        assert_eq!(tone(&mut app, plain), BUTTON_TEXT);
     }
 
     #[test]
