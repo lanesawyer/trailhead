@@ -298,6 +298,22 @@ fn a_servers_event_inside_a_repo_span_goes_to_the_factory_log_only() {
 }
 
 #[test]
+fn check_says_when_the_harness_has_no_usable_model_credential() {
+    assert_eq!(crate::check::harness_credential_line(trailhead_plugins::CLAUDE_CODE, true, true), None);
+    assert_eq!(crate::check::harness_credential_line(trailhead_plugins::CLAUDE_CODE, false, false), None);
+    assert!(
+        crate::check::harness_credential_line("codex", true, false)
+            .unwrap()
+            .contains("can't use CLAUDE_CODE_OAUTH_TOKEN")
+    );
+    assert!(
+        crate::check::harness_credential_line(trailhead_plugins::CLAUDE_CODE, false, true)
+            .unwrap()
+            .contains("no model access")
+    );
+}
+
+#[test]
 fn check_result_counts_failures() {
     check_result(0).unwrap();
     assert_eq!(check_result(1).unwrap_err().to_string(), "1 check failed");
