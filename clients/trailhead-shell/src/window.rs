@@ -58,6 +58,9 @@ pub(crate) fn keep_theme(appearance: Res<Appearance>, file: Res<ThemeFile>, mut 
     }
 }
 
+/// A pasted user token the shell signs in with at startup ([`Shell::from_env`]).
+pub const TOKEN_ENV: &str = "TRAILHEAD_SHELL_TOKEN";
+
 /// The shell as a binary runs it: a window holding the apps given, in the order the rail shows them.
 pub struct Shell {
     apps: ShellPlugin,
@@ -69,6 +72,20 @@ impl Shell {
     /// app keeps in its [`LocalStore`](crate::LocalStore) (`apps/`).
     pub fn new(dir: PathBuf) -> Self {
         Shell { apps: ShellPlugin::new(), dir }
+    }
+
+    /// The shell a binary runs, set up from its command line and environment: `<binary> [<control plane endpoint
+    /// id>]` dials that control plane, or without one the one dialed last time; [`TOKEN_ENV`] is a user token to sign
+    /// in with; and [`NetConfig::from_env`] says where the window keeps what it remembers (`shell` in Trailhead's
+    /// config directory, or `TRAILHEAD_SHELL_DIR`). With no home directory to keep anything in it says so and exits.
+    /// Give it its apps and [`Shell::run`] it.
+    pub fn from_env() -> Self {
+        let Some(config) = NetConfig::from_env() else {
+            eprintln!("trailhead-shell: no home directory to keep its endpoint key in");
+            std::process::exit(1);
+        };
+        let token = std::env::var(TOKEN_ENV).ok().filter(|t| !t.is_empty());
+        Shell::new(config.config_dir.clone()).connecting(config, std::env::args().nth(1)).signing_in_with(token)
     }
 
     /// Adds an app, after the ones already given.

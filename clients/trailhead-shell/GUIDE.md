@@ -930,24 +930,20 @@ parts below.
 
 ## 9. Adding an app to a shell
 
-A shell is assembled by a binary, in about ten lines. `clients/trailhead-desktop/src/main.rs` is the one in this repo:
+A shell is assembled by a binary, in a few lines. `clients/trailhead-desktop/src/main.rs` is the one in this repo:
 
 <!-- shown: ../trailhead-desktop/src/main.rs#main -->
 ```rust
 fn main() {
-    let Some(config) = NetConfig::from_env() else {
-        eprintln!("trailhead-shell: no home directory to keep its endpoint key in");
-        std::process::exit(1);
-    };
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let kept = config.config_dir.clone();
-    Shell::new(kept)
-        .connecting(config, std::env::args().nth(1))
-        .signing_in_with(var("TRAILHEAD_SHELL_TOKEN"))
-        .with(Lookout::new().queueing_under(var("LOOKOUT_QUEUE")))
-        .run();
+    Shell::from_env().with(Lookout::from_env()).run();
 }
 ```
+
+`Shell::from_env()` is the shell as a binary runs it: it dials the control plane whose endpoint id is the binary's
+first argument (or the one dialed last time), signs in with `TRAILHEAD_SHELL_TOKEN` (`trailhead_shell::TOKEN_ENV`)
+when it is set, and keeps what the window remembers where `NetConfig::from_env` says. An app that reads settings of
+its own from the environment offers its own constructor, as Lookout's `from_env` reads `LOOKOUT_QUEUE`. A binary that
+needs something else builds the same from `Shell::new(dir)`, `connecting` and `signing_in_with`.
 
 Adding an app is one more `.with(MyApp)`, after the ones already given: the rail shows the apps in that order until a
 person drags one to another place (or moves it with Alt and Up or Down), and the first is shown at the first start.

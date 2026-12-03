@@ -34,6 +34,10 @@ pub mod widgets;
 /// Lookout's id in the shell.
 pub const LOOKOUT: AppId = AppId("lookout");
 
+/// The queue task a task queued for the factory goes under in its project, ahead of the factory's own queues
+/// ([`Lookout::from_env`]).
+pub const QUEUE_ENV: &str = "LOOKOUT_QUEUE";
+
 /// Lookout as the shell holds it.
 pub struct Lookout {
     /// The queue task a task queued for the factory goes under, ahead of the factory's own queues.
@@ -54,6 +58,11 @@ impl Default for Lookout {
 impl Lookout {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Lookout as a binary gives it to the shell: queueing under [`QUEUE_ENV`] when it is set.
+    pub fn from_env() -> Self {
+        Self::new().queueing_under(std::env::var(QUEUE_ENV).ok().filter(|q| !q.is_empty()))
     }
 
     #[must_use]

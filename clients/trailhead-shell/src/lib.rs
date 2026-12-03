@@ -99,7 +99,7 @@ pub use rail::{
 };
 pub use store::LocalStore;
 pub use view::RememberView;
-pub use window::{Shell, ThemeFile, theme_from_word, theme_word};
+pub use window::{Shell, TOKEN_ENV, ThemeFile, theme_from_word, theme_word};
 
 /// An app's name in code: what its state, its local store and its files are keyed by. Lowercase, and never changed
 /// once the app has stored anything.
