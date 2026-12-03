@@ -890,8 +890,10 @@ and with no display, no Wayland, X11 or D-Bus, needed). CI does not run them yet
 `clients/trailhead-app-example` is the reference a new app is copied from. Copy the crate, rename it, and change the
 parts below.
 
-- **`Cargo.toml`.** Depends on `bevy` 0.20 with only the features it uses (`std`, `bevy_state`, `bevy_ui_widgets`,
-  `bevy_scene`), on `trailhead-shell` and on `trailhead-ui`, and on `serde` and `uuid` for its notes' records; for
+- **`Cargo.toml`.** Depends on `bevy` as `bevy.workspace = true`, naming no features of its own: the workspace's
+  Bevy is the shell's (this repo's root `Cargo.toml` lists its features, and an apps repo's root lists the same), so
+  every crate compiles one Bevy, built alone or together, and a copy is right in an apps repo as it is. Then on
+  `trailhead-shell` and on `trailhead-ui`, and on `serde` and `uuid` for its notes' records; for
   tests, `trailhead-shell` with `test-support`, `test-server` (the live test of the notes) and `shots`, `tempfile`,
   `tokio` and `serde_json`. Not `trailhead-model` or `trailhead-client`: an app that reads the mirror or writes takes
   them from the shell (`trailhead_shell::model`, `trailhead_shell::client`), so they can't be at another revision

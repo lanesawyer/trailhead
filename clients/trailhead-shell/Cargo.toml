@@ -22,21 +22,8 @@ test-server = ["test-support", "dep:trailhead-core", "dep:trailhead-server", "de
 shots = ["test-support"]
 
 [dependencies]
-# Default features pull in audio (alsa), gamepads (udev), 3D and more; take only what a window of UI needs.
-bevy = { version = "0.20", default-features = false, features = [
-    "std",
-    "bevy_state",
-    "multi_threaded",
-    "ui_bevy_render",
-    "bevy_ui_widgets",
-    "bevy_scene",
-    # Paste into text fields, and copy to the clipboard (arboard, over X11; no system libraries).
-    "system_clipboard",
-    "bevy_winit",
-    "default_font",
-    "custom_cursor",
-    "x11",
-] }
+# The workspace's Bevy, which an app takes too (`bevy.workspace = true`).
+bevy.workspace = true
 trailhead-ui.workspace = true
 trailhead-client = { workspace = true, features = ["http"] }
 trailhead-model.workspace = true

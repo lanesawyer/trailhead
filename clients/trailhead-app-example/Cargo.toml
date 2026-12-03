@@ -12,7 +12,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-bevy = { version = "0.20", default-features = false, features = ["std", "bevy_state", "bevy_ui_widgets", "bevy_scene"] }
+# The workspace's Bevy, with no features of the app's own: the shell's, which an apps repo's root lists too.
+bevy.workspace = true
 # The contract, and through it the records' types and the API's calls (`trailhead_shell::model`, `::client`): an app
 # depends on no `trailhead-model` or `trailhead-client` of its own.
 trailhead-shell.workspace = true

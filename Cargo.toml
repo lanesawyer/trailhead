@@ -60,6 +60,23 @@ trailhead-provider-anthropic = { path = "crates/trailhead-provider-anthropic" }
 trailhead-tracker-rest = { path = "crates/trailhead-tracker-rest" }
 trailhead-factory-server = { path = "crates/trailhead-factory-server" }
 trailhead-builder = { path = "crates/trailhead-builder" }
+# The shell's Bevy, which an app takes with `bevy.workspace = true` and names no features of its own, so every crate
+# built alone or together compiles one Bevy. An apps repo's root lists the same, so an app copied there is right as it
+# is. Default features pull in audio (alsa), gamepads (udev), 3D and more; take only what a window of UI needs.
+bevy = { version = "0.20", default-features = false, features = [
+    "std",
+    "bevy_state",
+    "multi_threaded",
+    "ui_bevy_render",
+    "bevy_ui_widgets",
+    "bevy_scene",
+    # Paste into text fields, and copy to the clipboard (arboard, over X11; no system libraries).
+    "system_clipboard",
+    "bevy_winit",
+    "default_font",
+    "custom_cursor",
+    "x11",
+] }
 trailhead-ui = { path = "clients/trailhead-ui" }
 trailhead-shell = { path = "clients/trailhead-shell" }
 trailhead-app-example = { path = "clients/trailhead-app-example" }
