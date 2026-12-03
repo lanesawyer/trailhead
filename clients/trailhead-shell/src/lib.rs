@@ -6,7 +6,8 @@
 //!
 //! - It spawns what it draws in `OnEnter(ActiveApp(ID))` and despawns it in `OnExit(ActiveApp(ID))`. An app that is
 //!   switched away from is torn down, and built again when it is switched back to.
-//! - Its systems run under `in_state(ActiveApp(ID))`.
+//! - Its systems run under `in_state(ActiveApp(ID))`, and the observers of its pages and keys are added with
+//!   [`AppObservers::add_app_observer`], which runs them only then.
 //! - Its own views are a sub-state of [`ActiveApp`], so leaving the app leaves the view, which tears that down too.
 //!   Added with [`RememberView::add_remembered_view`], the app comes back to the view it was on.
 //! - What must outlive a switch or a restart (the view it was on, an unsent draft) goes in the [`LocalStore`].
@@ -62,6 +63,7 @@ pub mod notification_settings;
 pub mod notifications;
 mod notifications_page;
 mod notifications_panel;
+mod observe;
 mod place;
 mod previews;
 mod rail;
@@ -94,6 +96,7 @@ pub use notifications_panel::{
     BellCount, CardPart, EmptyLine, FilterPick, MarkAllRead, MarkOne, NotificationCard, NotificationFilter,
     NotificationList, NotificationsPanel, OpenNotifications, PanelNotice, ShowOlderButton,
 };
+pub use observe::AppObservers;
 pub use rail::{
     AppCount, AskButton, BellButton, BuildFailedButton, NewAppButton, OpenApp, Rail, SettingsButton, UpdateButton,
 };

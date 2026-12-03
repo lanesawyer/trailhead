@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use trailhead_shell::testing::headless;
-use trailhead_shell::{LocalStore, Manifest, ShellApp, ShellPlugin};
+use trailhead_shell::{AppObservers, LocalStore, Manifest, ShellApp, ShellPlugin};
 use trailhead_ui::Icon;
 
 use crate::MY_APP;
@@ -26,7 +26,7 @@ impl ShellApp for Counter {
     // region: store
     fn build(&self, app: &mut App) {
         let kept: u32 = app.world().resource::<LocalStore>().get(MY_APP, "presses").unwrap_or_default();
-        app.insert_resource(Presses(kept)).add_observer(count_press).add_observer(send_draft);
+        app.insert_resource(Presses(kept)).add_background_observer(count_press).add_background_observer(send_draft);
     }
     // endregion: store
 }

@@ -2,7 +2,7 @@
 //! beside it.
 
 use bevy::prelude::*;
-use trailhead_shell::{Manifest, ShellApp};
+use trailhead_shell::{AppObservers, Manifest, ShellApp};
 use trailhead_ui::Icon;
 
 struct Titles;
@@ -17,7 +17,7 @@ impl ShellApp for Titles {
     }
 
     fn build_ui(&self, app: &mut App) {
-        app.add_observer(on_inline_edited);
+        app.add_app_observer(crate::MY_APP, on_inline_edited);
     }
 }
 

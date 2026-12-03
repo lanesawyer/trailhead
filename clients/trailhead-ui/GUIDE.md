@@ -879,7 +879,8 @@ that did rebuild its nodes would have to carry `ScrollPosition` over itself; kee
 ### Presses arrive as `Activate`
 
 A press is `bevy::ui_widgets::Activate` on the pressed entity, not `Interaction`. Observe it and check the entity is
-yours: an observer hears every `Activate` in the app.
+yours: an observer hears every `Activate` in the app. In the Trailhead shell, an app adds the observer with
+`add_app_observer`, so it also hears nothing while another app is shown (the shell's guide, section 3).
 
 ### Logic and drawing are separate plugins
 
@@ -1120,7 +1121,8 @@ commands.queue_spawn_scene(button("Press", None, ButtonKind::Normal)).insert((Pr
 ```
 
 `on_button` goes in the drawing plugin (`app.add_observer(on_button)`), the observer of `Press` that changes state in
-the logic plugin.
+the logic plugin. An app in the Trailhead shell adds them with `add_app_observer(MY_APP, on_button)` and
+`add_background_observer(..)` instead (the shell's guide, section 3).
 
 ### Recipe 3: a dropdown whose choice changes state
 

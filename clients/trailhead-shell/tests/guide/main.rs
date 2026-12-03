@@ -9,6 +9,7 @@ mod apps;
 mod fetch;
 mod mirror;
 mod notify;
+mod observers;
 mod records;
 mod store;
 mod title;

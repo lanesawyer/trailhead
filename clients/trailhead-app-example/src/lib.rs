@@ -15,7 +15,7 @@ use bevy::ui_widgets::Activate;
 use trailhead_shell::notifications::{Notify, ResolveNotifications};
 use trailhead_shell::records::Collections;
 use trailhead_shell::settings::{PageId, SettingsPage};
-use trailhead_shell::{ActiveApp, AppId, LocalStore, Manifest, ShellApp};
+use trailhead_shell::{ActiveApp, AppId, AppObservers, LocalStore, Manifest, ShellApp};
 
 use crate::notes::{COLLECTIONS, NOTES, Note, NotesPlugin, NotesUiPlugin, spawn_notes};
 
@@ -79,14 +79,20 @@ impl ShellApp for Example {
         Manifest { id: EXAMPLE, name: "Example", icon: Icon::Flag }
     }
 
+    /// The logic hears its own events whichever app is shown, so a press counts while another app is.
     fn build(&self, app: &mut App) {
         let kept = app.world().resource::<LocalStore>().get(EXAMPLE, PRESSES).unwrap_or_default();
-        app.insert_resource(Presses(kept)).add_observer(count_press).add_observer(reset_count).add_plugins(NotesPlugin);
+        app.insert_resource(Presses(kept))
+            .add_background_observer(count_press)
+            .add_background_observer(reset_count)
+            .add_plugins(NotesPlugin);
     }
 
+    /// The page's button is heard only while the app is shown; the settings page's whichever app is, since the
+    /// settings open over any app.
     fn build_ui(&self, app: &mut App) {
-        app.add_observer(on_button)
-            .add_observer(on_reset_button)
+        app.add_app_observer(EXAMPLE, on_button)
+            .add_background_observer(on_reset_button)
             .add_systems(OnEnter(ActiveApp(EXAMPLE)), spawn_page)
             .add_systems(OnExit(ActiveApp(EXAMPLE)), despawn_page)
             .add_systems(Update, show_count.run_if(in_state(ActiveApp(EXAMPLE))))
@@ -301,6 +307,20 @@ mod tests {
         show(&mut app, EXAMPLE);
         assert_eq!(pages(&mut app), 1);
         assert_eq!(count_line(&mut app).1, "Pressed 3 times");
+    }
+
+    #[test]
+    fn the_pages_button_is_heard_only_while_the_app_is_shown() {
+        let mut app = windowed(ShellPlugin::new().with(Example).with(Other));
+        show(&mut app, OTHER);
+        let button = app.world_mut().spawn(PressButton).id();
+        app.world_mut().trigger(Activate { entity: button });
+        settle(&mut app);
+        assert_eq!(count(&app), 0, "not while another app is shown");
+        show(&mut app, EXAMPLE);
+        app.world_mut().trigger(Activate { entity: button });
+        settle(&mut app);
+        assert_eq!(count(&app), 1);
     }
 
     #[test]

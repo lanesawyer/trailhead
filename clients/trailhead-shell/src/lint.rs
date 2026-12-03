@@ -1,7 +1,8 @@
 //! What a generated app is held to beyond the design system: it reaches nothing outside itself.
 //!
 //! An app is written by an agent and merged with little review (`docs/app-platform.md`), so what it may reach is
-//! enforced here, not trusted: no files, no network, no processes, no `unsafe`. What an app needs from outside it
+//! enforced here, not trusted: no files, no network, no processes, no `unsafe`, and no observer that hears another
+//! app's events ([`APP_OBSERVER`]). What an app needs from outside it
 //! comes through the shell: the [`LocalStore`](crate::LocalStore), a [`Fetch`](crate::net::Fetch) and the
 //! [`commands`](crate::commands). The rules are the kit's line checks (`trailhead_ui::lint`) with these added, and an
 //! app runs [`APP`], this module's set, from one test that imports only this module:
@@ -19,10 +20,10 @@
 
 pub use trailhead_ui::lint::{Allowed, AllowedRedraw, Line, Rule, check, redraws};
 
-/// The kit's rules plus the four here: the one set an app's lint test passes to [`check`].
+/// The kit's rules plus the five here: the one set an app's lint test passes to [`check`].
 pub const APP: &[Rule] = &APP_RULES;
 
-const OWN: &[Rule] = &[NO_FS, NO_NET, NO_PROCESS, NO_UNSAFE];
+const OWN: &[Rule] = &[NO_FS, NO_NET, NO_PROCESS, NO_UNSAFE, APP_OBSERVER];
 
 const APP_RULES: [Rule; trailhead_ui::lint::APP.len() + OWN.len()] = join(trailhead_ui::lint::APP, OWN);
 
@@ -121,6 +122,22 @@ pub const NO_UNSAFE: Rule = Rule {
                 let after = code[at + found.len()..].chars().next();
                 !before_is_ident(&code, at) && after.is_none_or(|c| !is_ident(c))
             })
+    },
+};
+
+/// An app adds each observer saying whether it runs only while the app is shown ([`crate::AppObservers`]): a bare
+/// `add_observer` hears its event whatever app is shown, so one app's keys or buttons could reach another. Finds
+/// `add_observer(` on an `App`, a `World` or `Commands` alike; an entity's own `.observe(..)` hears only that entity
+/// and passes. Not in tests, which observe what they check.
+pub const APP_OBSERVER: Rule = Rule {
+    name: "app-observer",
+    fix: "add_app_observer(ID, ..) for the app's pages and keys, which runs only while the app is shown; \
+          add_background_observer(..) for its own events and its settings pages' controls",
+    in_tests: false,
+    manifest: false,
+    finds: |line| {
+        let code = outside_strings(line.code);
+        !line.path.starts_with("tests/") && ["add_observer(", "add_observer::<"].iter().any(|n| has_word(&code, n))
     },
 };
 
@@ -358,7 +375,31 @@ mod tests {
         let names: Vec<&str> = APP.iter().map(|rule| rule.name).collect();
         let kit: Vec<&str> = trailhead_ui::lint::APP.iter().map(|rule| rule.name).collect();
         assert_eq!(names[..kit.len()], kit);
-        assert_eq!(names[kit.len()..], ["no-fs", "no-net", "no-process", "no-unsafe"]);
+        assert_eq!(names[kit.len()..], ["no-fs", "no-net", "no-process", "no-unsafe", "app-observer"]);
+    }
+
+    #[test]
+    fn app_observer_finds_a_bare_add_observer_and_lets_the_shells_two_through() {
+        for code in [
+            "app.add_observer(on_button)",
+            "            .add_observer(on_enter)",
+            "add_observer(count_press);",
+            "world.add_observer(on_key);",
+            "commands.add_observer(on_pick);",
+            "app.add_observer::<Activate, _, _>(on_button)",
+        ] {
+            assert!(rust(APP_OBSERVER, code), "missed {code}");
+        }
+        for code in [
+            "app.add_app_observer(EXAMPLE, on_button)",
+            ".add_background_observer(count_press)",
+            "commands.spawn(Node::default()).observe(on_hover);",
+            "let hint = \"use add_observer(x) here\";",
+            "fn readd_observer(x: u8) {}",
+        ] {
+            assert!(!rust(APP_OBSERVER, code), "found {code}");
+        }
+        assert!(!found(APP_OBSERVER, "tests/notes.rs", "app.add_observer(record)"), "an app's tests may observe");
     }
 
     #[test]

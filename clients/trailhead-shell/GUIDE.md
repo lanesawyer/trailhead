@@ -36,7 +36,8 @@ An app is:
   server goes through the shell's connection. An app holds no credentials.
 
 These limits are enforced by the shell's lint (`trailhead_shell::lint`), which an app runs over its sources from one
-test, beside the kit's design-system rules. `clients/trailhead-app-example/tests/design_system.rs` shows how it is run;
+test, beside the kit's design-system rules. The lint also finds a bare `add_observer`, which hears other apps' events
+(section 3, "Gate the observers too"). `clients/trailhead-app-example/tests/design_system.rs` shows how it is run;
 copy it. A finding is fixed, not allowed: an `Allowed` entry is for a real exception, with its reason, and one that no
 longer finds anything fails the test.
 
@@ -90,8 +91,8 @@ pub trait ShellApp: Send + Sync + 'static {
 | `manifest` | First, for every app, before any app's `build`. | `Manifest { id: AppId, name: &'static str, icon: Icon }`. `id` is the app's name in code (lowercase, never changed once the app has stored anything): its `ActiveApp` value and its `LocalStore` file are keyed by it. `shell` is taken, and two apps may not share an id. `name` is what a person sees on the rail; `icon` is its button there. |
 | `paint` | Before the others, from `Shell::run` (through `ShellPlugin::theme`), once for each app, onto one `Theme::new()` all apps share. | The app's own tokens: `Theme::paint` for colors that encode its data, `Theme::alias` for a token of its own that wears one of the kit's meanings. Nothing else. |
 | `link_jobs` | Once, before `build`, and only when the shell is connected. The jobs are handed to the net thread. | The app's own work on the net thread while a control plane is held (section 6). Most apps have none and leave the default. |
-| `build` | For every app, after the shell has inserted `Apps`, the `LocalStore` and the `ActiveApp` state, and after the connection's plugin when there is one. Headless tests call it too. | The app's state, resources, messages and logic: the plugins that run under `MinimalPlugins`. Read what the `LocalStore` kept here (`app.world().resource::<LocalStore>()`). Observers of the app's own events go here. |
-| `build_ui` | Only in a windowed shell, after every app's `build` and after the shell's rail. | What spawns and draws: `OnEnter`/`OnExit` systems that spawn and despawn the app's pages, the systems that keep them in step, the observers of `Activate`, `Picked` and the like. |
+| `build` | For every app, after the shell has inserted `Apps`, the `LocalStore` and the `ActiveApp` state, and after the connection's plugin when there is one. Headless tests call it too. | The app's state, resources, messages and logic: the plugins that run under `MinimalPlugins`. Read what the `LocalStore` kept here (`app.world().resource::<LocalStore>()`). Observers of the app's own events go here, added with `add_background_observer` (section 3). |
+| `build_ui` | Only in a windowed shell, after every app's `build` and after the shell's rail. | What spawns and draws: `OnEnter`/`OnExit` systems that spawn and despawn the app's pages, the systems that keep them in step, the observers of `Activate`, `Picked` and the like, added with `add_app_observer` (section 3). |
 | `settings_pages` | Once, after every app's `build`, headless too; before `build_ui`. | The app's pages in the shell's settings modal, listed under the app's name (below, "Settings pages"). Most apps have none and leave the default. |
 | `collections` | Once, before `build`, headless too. | What the app keeps in the app data store: its `collections.toml` and the collections it reads, each with its Rust type (section 6, "An app's own data"). An app that keeps nothing leaves the default. |
 
@@ -150,7 +151,8 @@ fn settings_pages(&self) -> Vec<SettingsPage> {
 - The page is spawned when it is shown and despawned when another is picked or the modal closes, so keep what it shows
   current from a system of the app's (in `build_ui`) that finds the page's controls by the app's markers and updates
   them in place; it does nothing while the page isn't there. What a control does is an observer of the app's, checking
-  the entity is its own, as anywhere.
+  the entity is its own, as anywhere, and added with `add_background_observer`: the settings open over whichever app
+  is shown, so one added with `add_app_observer` would not hear its control while another app is.
 - `trailhead_shell::settings::OpenSettings { page: Some(id) }` opens the settings at a page (Lookout's inspector opens
   its Logs page this way), or turns to it while they are open; `page: None` opens them at the page last shown.
   `CloseSettings` closes them. `SettingsShown::page()` says what is open.
@@ -230,9 +232,60 @@ app hangs everything it draws on its own value:
   creates the sub-state in the same transition, before that schedule runs) and is drawn for a frame; a `NextState`
   set before the sub-state exists is taken and dropped. Lookout's `View` (`clients/trailhead-lookout/src/board/mod.rs`)
   is a plain sub-state that starts on the board each time.
-- **Observers are not gated.** A system takes `run_if`; an observer does not, and one added in `build` or `build_ui`
-  hears every event of its type while another app is shown. Each observer checks that the entity is its own, by a
-  marker only the app spawns:
+- **Gate the observers too, said once.** An observer added with Bevy's plain `add_observer` hears every event of its
+  type whatever app is shown, so one app would act on another's keys and buttons. Add each one with
+  `trailhead_shell::AppObservers` instead, which says which it is:
+
+  | Method | Runs | For |
+  | --- | --- | --- |
+  | `add_app_observer(MY_APP, observer)` | Only while `ActiveApp` is `MY_APP` (Bevy's own run condition on the observer, a read of the state before the system runs) | What the app's pages and keys do: the kit's `Activate`, `Picked`, `ValueChange`, `TextEntered`, `InlineEdited`, a `FocusedInput<KeyboardInput>` |
+  | `add_background_observer(observer)` | Whichever app is shown, as `add_observer` does | The app's logic, observing events it triggers itself (`Press`, `AddNote`), and the controls on its settings pages, which are open over any app |
+
+  <!-- shown: tests/guide/observers.rs#observers -->
+  ```rust
+  use trailhead_shell::AppObservers;
+
+  impl ShellApp for Tally {
+      fn manifest(&self) -> Manifest {
+          Manifest { id: MY_APP, name: "Tally", icon: Icon::Flag }
+      }
+
+      /// The logic hears its own event whichever app is shown.
+      fn build(&self, app: &mut App) {
+          app.init_resource::<Count>().add_background_observer(add);
+      }
+
+      /// The page's button and the app's key are heard only while the app is shown.
+      fn build_ui(&self, app: &mut App) {
+          app.add_app_observer(MY_APP, on_button)
+              .add_app_observer(MY_APP, on_key)
+              .add_systems(OnEnter(ActiveApp(MY_APP)), spawn_page)
+              .add_systems(OnExit(ActiveApp(MY_APP)), despawn_page);
+      }
+  }
+
+  /// Still checks the button is its own: the rail and the shell's panels are pressed while the app is shown too.
+  fn on_button(activate: On<Activate>, buttons: Query<(), With<AddButton>>, mut commands: Commands) {
+      if buttons.contains(activate.entity) {
+          commands.trigger(Add);
+      }
+  }
+
+  /// N adds one from anywhere in the app, but not while typing.
+  fn on_key(key: On<FocusedInput<KeyboardInput>>, fields: Query<(), With<EditableText>>, mut commands: Commands) {
+      let (pressed, from) = (&key.input, key.original_event_target());
+      // The press bubbles up from what has the keyboard: act once, where it starts.
+      if key.event_target() != from || fields.contains(from) || !pressed.state.is_pressed() || pressed.repeat {
+          return;
+      }
+      if pressed.key_code == KeyCode::KeyN {
+          commands.trigger(Add);
+      }
+  }
+  ```
+
+  The run condition says which app is shown, not whose entity was pressed: an observer of a control still checks the
+  entity is its own, by a marker only the app spawns, as `on_button` does and the example app's does:
 
   <!-- shown: ../trailhead-app-example/src/lib.rs#on-button -->
   ```rust
@@ -243,7 +296,10 @@ app hangs everything it draws on its own value:
   }
   ```
 
-  The shell does not yet offer a way to say this once.
+  A key has no entity of the app's to check, so for a key the gate is the whole check. Don't gate the logic: a
+  `Press` triggered while another app is shown (by a test, or by another observer of the app's) must still count. The shell's
+  lint (section 1) finds a bare `add_observer` in an app's sources outside its tests; an entity's own `.observe(..)`
+  hears only that entity and is fine. `tests/guide/observers.rs` tests both kinds across a switch.
 
 ## 4. Where to draw
 
@@ -269,7 +325,7 @@ written where the thing changes:
 ```rust
 fn build(&self, app: &mut App) {
     let kept: u32 = app.world().resource::<LocalStore>().get(MY_APP, "presses").unwrap_or_default();
-    app.insert_resource(Presses(kept)).add_observer(count_press).add_observer(send_draft);
+    app.insert_resource(Presses(kept)).add_background_observer(count_press).add_background_observer(send_draft);
 }
 
 /// Keeps the count, when it changes.
@@ -431,7 +487,10 @@ In `build`:
 <!-- shown: tests/guide/fetch.rs#build -->
 ```rust
 fn build(&self, app: &mut App) {
-    app.add_message::<DetailReply>().init_resource::<Shown>().add_observer(ask).add_systems(Update, take_replies);
+    app.add_message::<DetailReply>()
+        .init_resource::<Shown>()
+        .add_background_observer(ask)
+        .add_systems(Update, take_replies);
 }
 ```
 
@@ -837,6 +896,8 @@ What the example app's tests cover, and why each matters:
   commands, checked with `sent`, without a server.
 - `the_settings_page_is_listed_under_the_app_and_its_button_resets_the_count`: the app's page is in the shell's
   settings under its name, filled when shown, and what its control does is kept.
+- `the_pages_button_is_heard_only_while_the_app_is_shown`: the page's button's observer, added with
+  `add_app_observer`, does nothing while another app is shown and hears it again once the app is.
 - `pressing_the_button_changes_the_count_line_and_nothing_else_is_respawned`: a change is made in place. The count
   line keeps its entity and `entities` is the same before and after, which is the kit's rule that a surface
   is spawned once and updated in place. `tests/design_system.rs` runs the kit's `redraws` scan for the same rule.
@@ -910,8 +971,9 @@ parts below.
   - The markers: `ExamplePage` (the page's root, present only while the app is shown), `CountLine`, `PressButton`,
     `ResetButton` (on its settings page).
   - `impl ShellApp for Example`: `manifest` names it with `Icon::Flag`; `build` reads the kept count from the
-    `LocalStore` and adds the observers that count a press and reset the count, keeping it; `build_ui` adds the
-    observers of the buttons, `spawn_page` on `OnEnter(ActiveApp(EXAMPLE))`, `despawn_page` on `OnExit`, and
+    `LocalStore` and adds the observers that count a press and reset the count, keeping it, with
+    `add_background_observer`; `build_ui` adds the observer of the page's button with `add_app_observer` and that of
+    the settings page's with `add_background_observer`, `spawn_page` on `OnEnter(ActiveApp(EXAMPLE))`, `despawn_page` on `OnExit`, and
     `show_count` gated on the app being shown; `settings_pages` gives its one page, Count, which `count_settings`
     fills with a setting holding the Reset button; `collections` keeps `notes` as `Note`s. It has no `paint` and no
     `link_jobs`. `build` adds the notes' logic (`NotesPlugin`) and `build_ui` their drawing (`NotesUiPlugin`).

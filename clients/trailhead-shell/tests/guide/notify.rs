@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use trailhead_shell::commands::Method;
 use trailhead_shell::connection::Connection;
 use trailhead_shell::testing::{headless, sent, set_connection};
-use trailhead_shell::{Manifest, ShellApp, ShellPlugin};
+use trailhead_shell::{AppObservers, Manifest, ShellApp, ShellPlugin};
 use trailhead_ui::Icon;
 
 use crate::MY_APP;
@@ -17,7 +17,7 @@ impl ShellApp for Due {
     }
 
     fn build(&self, app: &mut App) {
-        app.add_observer(tell_due).add_observer(dealt_with);
+        app.add_background_observer(tell_due).add_background_observer(dealt_with);
     }
 }
 

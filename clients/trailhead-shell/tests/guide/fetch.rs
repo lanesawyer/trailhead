@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use trailhead_shell::client::http::NewTask;
 use trailhead_shell::testing::server::{Server, live};
 use trailhead_shell::testing::until;
-use trailhead_shell::{Manifest, ShellApp, ShellPlugin};
+use trailhead_shell::{AppObservers, Manifest, ShellApp, ShellPlugin};
 use trailhead_ui::Icon;
 
 use crate::MY_APP;
@@ -18,7 +18,10 @@ impl ShellApp for Detail {
 
     // region: build
     fn build(&self, app: &mut App) {
-        app.add_message::<DetailReply>().init_resource::<Shown>().add_observer(ask).add_systems(Update, take_replies);
+        app.add_message::<DetailReply>()
+            .init_resource::<Shown>()
+            .add_background_observer(ask)
+            .add_systems(Update, take_replies);
     }
     // endregion: build
 }

@@ -15,10 +15,10 @@ use bevy::text::EditableText;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use serde::{Deserialize, Serialize};
-use trailhead_shell::ActiveApp;
 use trailhead_shell::commands::{CommandDone, Outcome, Submit};
 use trailhead_shell::connection::Connection;
 use trailhead_shell::records::{self, Record, RecordMirror};
+use trailhead_shell::{ActiveApp, AppObservers};
 use trailhead_ui::{
     ButtonKind, Icon, Keyed, Notice, TextEntered, Tone, Truncated, button, extent, notice, row, set_text, size, space,
     text, text_dim, text_input, text_truncated, tool_button,
@@ -63,8 +63,8 @@ impl Plugin for NotesPlugin {
         let writer = app.world_mut().spawn(Name::new("example notes")).id();
         app.insert_resource(NotesWriter(writer))
             .init_resource::<NotesProblem>()
-            .add_observer(add_note)
-            .add_observer(remove_note)
+            .add_background_observer(add_note)
+            .add_background_observer(remove_note)
             .add_systems(Update, hear_answers);
     }
 }
@@ -125,9 +125,9 @@ pub struct NotesUiPlugin;
 impl Plugin for NotesUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<NoteRows>()
-            .add_observer(on_add_button)
-            .add_observer(on_enter)
-            .add_observer(on_remove)
+            .add_app_observer(EXAMPLE, on_add_button)
+            .add_app_observer(EXAMPLE, on_enter)
+            .add_app_observer(EXAMPLE, on_remove)
             .add_systems(OnExit(ActiveApp(EXAMPLE)), forget_rows)
             .add_systems(
                 Update,
