@@ -95,6 +95,8 @@ pub struct ButtonEdit<'w, 's> {
 }
 
 impl ButtonEdit<'_, '_> {
+    /// Writes `caption` into the words under `button` (any [`ButtonCaption`] below it), touching only those that
+    /// differ; an icon beside them is left alone.
     pub fn set_caption(&mut self, button: Entity, caption: &str) {
         for e in self.children.iter_descendants(button) {
             if let Ok(text) = self.captions.get_mut(e) {

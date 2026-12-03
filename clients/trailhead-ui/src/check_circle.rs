@@ -74,6 +74,7 @@ pub fn check_circle(checked: bool, hint: impl Into<String>) -> impl Scene {
 /// Whether a [`check_circle`] is checked. Set it (with `set_if_neq`) from what the caller keeps; the kit repaints it.
 #[derive(Component, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct CheckCircle {
+    /// Whether the check is drawn filled with its mark.
     pub checked: bool,
 }
 

@@ -46,6 +46,7 @@ pub enum SectionLevel {
 /// A collapsible section. Set `open` to open or close it; a press on its header toggles it.
 #[derive(Component, Clone, Default)]
 pub struct Accordion {
+    /// Whether the body shows; the kit hides or shows it and turns the caret when this changes.
     pub open: bool,
 }
 
@@ -70,6 +71,7 @@ pub struct AccordionCaret;
 
 /// The pieces of a spawned accordion that callers need.
 pub struct AccordionParts {
+    /// The section's root, holding the [`Accordion`]: place it with `ChildOf`, and set its `open` to open or close it.
     pub section: Entity,
     /// Fill this with the section's contents.
     pub body: Entity,
@@ -80,7 +82,9 @@ pub struct AccordionParts {
 /// Whether a section starts open or closed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fold {
+    /// The body shows from the start.
     Open,
+    /// Only the header shows until it is pressed.
     Closed,
 }
 
@@ -223,6 +227,7 @@ pub fn spawn_header_button(commands: &mut Commands, header: Entity, icon: Icon) 
 /// An accordion's untruncated title, kept because the text it is shown through is rewritten to fit.
 #[derive(Component, Clone, Default)]
 pub struct AccordionTitle {
+    /// The whole title; set it to retitle the section, and the kit cuts it to the header again.
     pub full: String,
 }
 

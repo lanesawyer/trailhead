@@ -78,7 +78,9 @@ fn setting_note(note: String) -> impl Scene {
 /// finds it by ([`SettingWords::matches`]).
 #[derive(Component, Clone, Default, Debug, PartialEq, Eq)]
 pub struct SettingWords {
+    /// The setting's label.
     pub label: String,
+    /// The note under the label, empty if it has none.
     pub note: String,
 }
 

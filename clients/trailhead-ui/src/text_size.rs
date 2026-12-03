@@ -84,6 +84,7 @@ impl TextSize {
         Self::DEFAULT
     }
 
+    /// Whether this is 100%, the size a [`TextSize::reset`] goes back to.
     pub fn is_default(self) -> bool {
         self == Self::DEFAULT
     }
@@ -99,9 +100,13 @@ impl Default for TextSize {
 /// touching `UiScale`.
 #[derive(Event, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ChangeTextSize {
+    /// One step up, as Ctrl and `=` does; the largest stays where it is.
     Bigger,
+    /// One step down, as Ctrl and `-` does; the smallest stays where it is.
     Smaller,
+    /// Back to 100%, as Ctrl and `0` does.
     Reset,
+    /// To this size.
     To(TextSize),
 }
 

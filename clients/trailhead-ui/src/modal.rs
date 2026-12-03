@@ -34,7 +34,9 @@ use super::{
 
 /// A kind of modal: a marker component that says what its title and width are.
 pub trait Modal: Component {
+    /// The words in the modal's header, beside its X.
     fn title(&self) -> String;
+    /// How wide the modal is, in UI pixels; [`extent::MODAL_WIDTH`] unless the modal says otherwise.
     fn width(&self) -> f32 {
         extent::MODAL_WIDTH
     }
@@ -78,7 +80,9 @@ pub struct ModalLocked;
 /// On a modal's root once it has spawned: the nodes to fill.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ModalSlots {
+    /// The [`ModalBody`], which scrolls, for the modal's contents.
     pub body: Entity,
+    /// The [`ModalFooter`], for the modal's buttons (Save, Cancel), which stays in view.
     pub footer: Entity,
     /// The header's [`PanelTools`], ending with the X: a modal's own header controls go in at its start.
     pub tools: Entity,
@@ -87,6 +91,7 @@ pub struct ModalSlots {
 /// A modal is about to be despawned because it was asked to close.
 #[derive(Event, Clone, Copy, Debug)]
 pub struct ModalClosed {
+    /// The modal's root, as [`open_modal`] returned it.
     pub modal: Entity,
 }
 

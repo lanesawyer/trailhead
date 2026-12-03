@@ -38,7 +38,14 @@ pub enum Picture {
     #[default]
     Loading,
     /// An image, and its size in pixels, which the frame fits it to.
-    Ready { image: Handle<Image>, width: u32, height: u32 },
+    Ready {
+        /// The image to draw, such as one [`png_image`](crate::png_image) decoded.
+        image: Handle<Image>,
+        /// The image's width, in its own pixels.
+        width: u32,
+        /// The image's height, in its own pixels.
+        height: u32,
+    },
     /// It could not be shown, and why, in a few words.
     Failed(String),
 }
@@ -46,8 +53,10 @@ pub enum Picture {
 /// How a frame sizes its image: fitted to the frame (the default), or pixel for pixel, scrolling when it is larger.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PictureFit {
+    /// Scaled to fit inside the frame, keeping its shape.
     #[default]
     Fit,
+    /// One image pixel to one physical pixel, scrolling within the frame when larger.
     Actual,
 }
 
@@ -66,7 +75,9 @@ pub struct PictureCaption;
 /// A spawned thumbnail: put `root` where it goes and set the [`Picture`] on `frame`.
 #[derive(Clone, Copy, Debug)]
 pub struct PictureParts {
+    /// The thumbnail, frame and caption together, which sends `Activate` when pressed.
     pub root: Entity,
+    /// The frame that holds the [`Picture`] and draws it.
     pub frame: Entity,
 }
 
@@ -130,7 +141,9 @@ pub fn spawn_picture(commands: &mut Commands, caption: impl Into<String>, pictur
 /// One picture of a large view.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewedPicture {
+    /// The words over the picture.
     pub caption: String,
+    /// What the picture's frame shows.
     pub picture: Picture,
 }
 

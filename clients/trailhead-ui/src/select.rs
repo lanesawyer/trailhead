@@ -26,7 +26,9 @@ use crate::truncate::truncate_to_width;
 /// Which option of a select (or a [`super::button_group`]) was picked, triggered on the control's own entity.
 #[derive(EntityEvent, Debug, Clone, Copy)]
 pub struct Picked {
+    /// The select's or the button group's root.
     pub entity: Entity,
+    /// The option picked, counting from 0 in the order the options were given.
     pub index: usize,
 }
 

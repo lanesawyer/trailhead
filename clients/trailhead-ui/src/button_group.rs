@@ -18,6 +18,7 @@ use super::{Icon, Picked, button_icon, button_text, extent, radius, space};
 /// A group's state, on its row: which option is chosen, if any.
 #[derive(Component, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct ButtonGroup {
+    /// The index of the option drawn primary, or `None` for none; the kit repaints the options when it changes.
     pub chosen: Option<usize>,
 }
 

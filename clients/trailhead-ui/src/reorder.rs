@@ -42,6 +42,7 @@ const LIFTED_Z: i32 = 1;
 /// A container whose [`ReorderItem`] children a person can put in another order.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct ReorderList {
+    /// Which way the items run, and so which way they are dragged and which arrows move them.
     pub orientation: ControlOrientation,
 }
 
@@ -77,10 +78,14 @@ pub struct ReorderItem(pub String);
 /// without a [`ReorderItem`] are not counted). Apply it to your own order; the kit has put the items back.
 #[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct Reordered {
+    /// The [`ReorderList`] the item is in.
     #[event_target]
     pub list: Entity,
+    /// The moved item's [`ReorderItem`] key.
     pub key: String,
+    /// Where the item was, counting from 0.
     pub from: usize,
+    /// Where the item is now, counting from 0 in the new order: remove it at `from` and insert it at `to`.
     pub to: usize,
 }
 

@@ -49,6 +49,7 @@ impl SidebarWidth {
         SidebarWidth(width.clamp(extent::SIDEBAR_MIN_WIDTH, extent::SIDEBAR_MAX_WIDTH))
     }
 
+    /// The width, in UI pixels.
     pub fn get(self) -> f32 {
         self.0
     }
@@ -409,9 +410,12 @@ pub fn nav_item_noted(caption: impl Into<String>, note: impl Into<String>, end: 
 /// Which text of a [`nav_item_noted`] this is, which [`NavEdit`] finds them by.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum NavPart {
+    /// The caption, cut to fit the sidebar.
     #[default]
     Caption,
+    /// The note just after the caption.
     Note,
+    /// The words at the item's far right.
     End,
 }
 
@@ -456,6 +460,7 @@ impl NavEdit<'_, '_> {
 /// A [`nav_item`], and whether it is the page shown, which gives it a background. Set `current` with `set_if_neq`.
 #[derive(Component, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct NavItem {
+    /// Whether this item's page is the one shown, which gives it a background.
     pub current: bool,
 }
 

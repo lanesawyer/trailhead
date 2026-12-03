@@ -16,6 +16,7 @@ pub const MOST_COUNTED: usize = 99;
 /// badge at 0.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CountBadge {
+    /// The number shown; above [`MOST_COUNTED`] it reads as that number and a plus.
     pub count: usize,
 }
 

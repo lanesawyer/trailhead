@@ -25,6 +25,7 @@ pub enum ColumnWidth {
 /// Which side of its column a cell's content sits on.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum CellAlign {
+    /// Words, which read from their first letter.
     #[default]
     Start,
     /// Numbers, which read from their last digit.
@@ -34,12 +35,16 @@ pub enum CellAlign {
 /// A column: its heading, its width and which side its cells sit on.
 #[derive(Clone, PartialEq, Debug)]
 pub struct TableColumn {
+    /// The words over the column.
     pub heading: String,
+    /// How wide the column is.
     pub width: ColumnWidth,
+    /// Which side of the column the heading and each cell's content sit on.
     pub align: CellAlign,
 }
 
 impl TableColumn {
+    /// A column headed `heading`, `width` wide, its content on the side `align` says.
     pub fn new(heading: impl Into<String>, width: ColumnWidth, align: CellAlign) -> Self {
         TableColumn { heading: heading.into(), width, align }
     }

@@ -38,6 +38,7 @@ impl<M: Clone + PartialEq> Keyed<M> {
         self.entries.len()
     }
 
+    /// Whether no key has an entity.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

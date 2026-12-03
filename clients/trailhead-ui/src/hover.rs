@@ -12,7 +12,9 @@ use crate::theme::{BackgroundTone, Token};
 #[derive(Component, Clone, Default, PartialEq, Debug)]
 #[require(Hovered)]
 pub struct HoverTone {
+    /// The background while the pointer is elsewhere, or the node is disabled.
     pub rest: Token,
+    /// The background while the pointer is over the node.
     pub hover: Token,
 }
 

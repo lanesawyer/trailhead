@@ -25,13 +25,16 @@ use crate::truncate::Truncated;
 /// The values a list shows, on its root. Set it (with `set_if_neq`) to what the caller keeps.
 #[derive(Component, Clone, Default, PartialEq, Eq, Debug)]
 pub struct ValueList {
+    /// The values, one to a line, in the order shown.
     pub values: Vec<String>,
 }
 
 /// An add or a remove asked for in a list, triggered on its root with the values as they would be after it.
 #[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct ValuesEdited {
+    /// The list's root, which holds its [`ValueList`].
     pub entity: Entity,
+    /// Every value as it would be after the edit, for the caller to keep and set back on the [`ValueList`].
     pub values: Vec<String>,
 }
 
@@ -42,7 +45,9 @@ pub struct ValueLines;
 /// One line of a list: its place and its value.
 #[derive(Component, Clone, Default, PartialEq, Eq, Debug)]
 pub struct ValueLine {
+    /// Where the line is in the list, counting from 0.
     pub index: usize,
+    /// The value the line shows.
     pub value: String,
 }
 

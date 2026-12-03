@@ -53,8 +53,11 @@ pub enum InlineMode {
 /// calls [`InlineText::confirm`] or [`InlineText::fail`].
 #[derive(EntityEvent, Clone, Debug, PartialEq)]
 pub struct InlineEdited {
+    /// The [`inline_text`]'s root, which holds its [`InlineText`].
     pub entity: Entity,
+    /// The value before the edit, to hand back to [`InlineText::fail`] if the save is refused.
     pub old: String,
+    /// The value typed, for the caller to save.
     pub new: String,
 }
 
@@ -62,8 +65,11 @@ pub struct InlineEdited {
 /// [`InlineField::confirm`] or [`InlineField::fail`].
 #[derive(EntityEvent, Clone, Debug, PartialEq)]
 pub struct InlineChosen {
+    /// The [`inline_field`]'s root, which holds its [`InlineField`].
     pub entity: Entity,
+    /// The index chosen before, to hand back to [`InlineField::fail`] if the save is refused.
     pub old: Option<usize>,
+    /// The index of the option picked, for the caller to save.
     pub new: usize,
 }
 
@@ -80,10 +86,12 @@ pub struct InlineText {
 }
 
 impl InlineText {
+    /// The value shown: while saving, the one being saved.
     pub fn value(&self) -> &str {
         &self.value
     }
 
+    /// Whether the text is being read, edited or saved.
     pub fn mode(&self) -> InlineMode {
         self.mode
     }
@@ -93,7 +101,7 @@ impl InlineText {
         &self.error
     }
 
-    /// Shows a value that came from elsewhere (the server changed it). Ignored while it is being edited or saved, so
+    /// Shows a value that came from elsewhere (someone else changed it). Ignored while it is being edited or saved, so
     /// it doesn't take the words from under the typing.
     pub fn set_value(&mut self, value: &str) {
         if self.mode == InlineMode::Reading && self.value != value {
@@ -157,14 +165,17 @@ pub struct InlineField {
 }
 
 impl InlineField {
+    /// The index of the option shown: while saving, the one being saved.
     pub fn selected(&self) -> Option<usize> {
         self.selected
     }
 
+    /// Whether the field is being read or saved; a field is never `Editing`, as its select is always shown.
     pub fn mode(&self) -> InlineMode {
         self.mode
     }
 
+    /// The error shown beside the field, empty if none.
     pub fn error(&self) -> &str {
         &self.error
     }

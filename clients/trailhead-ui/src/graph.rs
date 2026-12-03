@@ -29,7 +29,9 @@ pub use layout::{EdgeRoute, GraphEdge, GraphLayout, GraphNode, lay_out_graph};
 /// keep it steady (by key, say) rather than by something that changes often.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct Graph {
+    /// The nodes, in the order that breaks ties in the layout.
     pub nodes: Vec<GraphNode>,
+    /// The edges; one naming a key that isn't a node, or from a node to itself, is not drawn.
     pub edges: Vec<GraphEdge>,
 }
 

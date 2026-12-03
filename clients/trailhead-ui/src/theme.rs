@@ -77,33 +77,44 @@ pub mod token {
 
     /// A solid fill that stands off any surface: a badge, a placeholder bar, a normal button.
     pub const FILL_SOLID: Token = Token::new("ui.fill.solid");
+    /// [`FILL_SOLID`] under the pointer.
     pub const FILL_SOLID_HOVER: Token = Token::new("ui.fill.solid.hover");
+    /// [`FILL_SOLID`] while held down.
     pub const FILL_SOLID_PRESSED: Token = Token::new("ui.fill.solid.pressed");
     /// Something pressable with no fill until the pointer is on it: a plain button, a tab, a row.
     pub const FILL_ITEM: Token = Token::new("ui.fill.item");
+    /// [`FILL_ITEM`] under the pointer.
     pub const FILL_ITEM_HOVER: Token = Token::new("ui.fill.item.hover");
+    /// [`FILL_ITEM`] while held down.
     pub const FILL_ITEM_PRESSED: Token = Token::new("ui.fill.item.pressed");
     /// The accent: the one call to action, the tab picked, the reader's own message.
     pub const FILL_ACCENT: Token = Token::new("ui.fill.accent");
+    /// [`FILL_ACCENT`] under the pointer.
     pub const FILL_ACCENT_HOVER: Token = Token::new("ui.fill.accent.hover");
+    /// [`FILL_ACCENT`] while held down.
     pub const FILL_ACCENT_PRESSED: Token = Token::new("ui.fill.accent.pressed");
     /// Where text is typed.
     pub const FILL_FIELD: Token = Token::new("ui.fill.field");
+    /// [`FILL_FIELD`] under the pointer.
     pub const FILL_FIELD_HOVER: Token = Token::new("ui.fill.field.hover");
+    /// [`FILL_FIELD`] while held down.
     pub const FILL_FIELD_PRESSED: Token = Token::new("ui.fill.field.pressed");
 
-    /// Something that went well: a passed gate, a live connection.
+    /// Something that went well: a passed check, a live connection.
     pub const STATUS_OK: Token = Token::new("ui.status.ok");
-    /// Something that wants a person: an open question, a refusal to look at.
+    /// Something that wants a person: an open question, a refusal to look at before going on.
     pub const STATUS_WARN: Token = Token::new("ui.status.warn");
-    /// Something destructive (cancel, revert) or failed (a failing gate).
+    /// Something destructive (cancel, revert) or failed (a failing check).
     pub const STATUS_DANGER: Token = Token::new("ui.status.danger");
     /// Something under way, or worth knowing: news that isn't good or bad.
     pub const STATUS_INFO: Token = Token::new("ui.status.info");
-    /// Each status faintly, for the box of a message in it.
+    /// [`STATUS_OK`] faintly, for the box of a message in it.
     pub const STATUS_OK_SUBTLE: Token = Token::new("ui.status.ok.subtle");
+    /// [`STATUS_WARN`] faintly, for the box of a message in it.
     pub const STATUS_WARN_SUBTLE: Token = Token::new("ui.status.warn.subtle");
+    /// [`STATUS_DANGER`] faintly, for the box of a message in it.
     pub const STATUS_DANGER_SUBTLE: Token = Token::new("ui.status.danger.subtle");
+    /// [`STATUS_INFO`] faintly, for the box of a message in it.
     pub const STATUS_INFO_SUBTLE: Token = Token::new("ui.status.info.subtle");
 
     /// Every semantic token, for a test that each resolves.
@@ -153,6 +164,7 @@ pub mod palette {
     pub const GRAY_2: Color = palette::GRAY_2;
     /// A border, a badge.
     pub const GRAY_3: Color = palette::GRAY_3;
+    /// Feathers' white: the brightest of the base colors, furthest from the grays.
     pub const WHITE: Color = palette::WHITE;
     /// The primary button's blue.
     pub const ACCENT: Color = palette::ACCENT;

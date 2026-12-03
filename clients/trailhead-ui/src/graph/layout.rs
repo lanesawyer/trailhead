@@ -21,11 +21,14 @@ use crate::extent;
 /// A node of a graph: a key it keeps while it is in the graph, and how big its box is, in UI pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraphNode {
+    /// What edges and the layout name the node by; unique within the graph.
     pub key: String,
+    /// The box's width and height, in UI pixels.
     pub size: Vec2,
 }
 
 impl GraphNode {
+    /// A node keyed `key` with a box `size` big, in UI pixels.
     pub fn new(key: impl Into<String>, size: Vec2) -> Self {
         GraphNode { key: key.into(), size }
     }
@@ -34,11 +37,14 @@ impl GraphNode {
 /// An edge from one node to another, by their keys: `from` is laid out left of `to`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GraphEdge {
+    /// The key of the node the edge leaves, laid out to the left.
     pub from: String,
+    /// The key of the node the edge reaches, laid out to the right.
     pub to: String,
 }
 
 impl GraphEdge {
+    /// An edge from the node keyed `from` to the one keyed `to`.
     pub fn new(from: impl Into<String>, to: impl Into<String>) -> Self {
         GraphEdge { from: from.into(), to: to.into() }
     }
@@ -59,8 +65,11 @@ pub struct GraphLayout {
 /// from the last.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EdgeRoute {
+    /// The key of the node the edge leaves.
     pub from: String,
+    /// The key of the node the edge reaches.
     pub to: String,
+    /// The corners of the line in order, in UI pixels from the graph's top left.
     pub points: Vec<Vec2>,
 }
 

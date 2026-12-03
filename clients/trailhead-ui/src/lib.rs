@@ -101,6 +101,8 @@
 //!
 //! [`lint`] keeps an app on all this: one test runs its rules over the app's sources.
 
+#![warn(missing_docs)]
+
 use bevy::feathers::theme::UiTheme;
 use bevy::prelude::*;
 

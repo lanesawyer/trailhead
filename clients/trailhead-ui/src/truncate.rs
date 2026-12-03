@@ -47,6 +47,7 @@ pub fn truncate_to_width(text: &str, width: f32, font_size: Size) -> String {
 /// holds, or each cut would narrow the parent and the next frame would cut again.
 #[derive(Component, Clone, PartialEq, Debug)]
 pub struct Truncated {
+    /// The whole text, which the kit cuts to the room the row leaves and writes to the `Text`.
     pub full: String,
     /// The size the text is set at, which the cut is measured by.
     pub size: Size,

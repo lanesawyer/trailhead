@@ -64,11 +64,14 @@ impl Tone {
 /// What a notice says. Empty hides it.
 #[derive(Component, Clone, Default, PartialEq, Debug)]
 pub struct Notice {
+    /// Which icon and color the message is drawn with.
     pub tone: Tone,
+    /// The words shown; empty hides the notice.
     pub message: String,
 }
 
 impl Notice {
+    /// A notice saying `message` in `tone`.
     pub fn new(tone: Tone, message: impl Into<String>) -> Self {
         Notice { tone, message: message.into() }
     }

@@ -21,6 +21,7 @@ use crate::theme::{BorderTone, TextTone, Token, token};
 /// Whether a tile is the one chosen. Set it with `set_if_neq`; the kit repaints the tile.
 #[derive(Component, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct ChoiceTile {
+    /// Whether the tile is drawn as the one chosen: ringed in the accent, its caption in full rather than dim text.
     pub chosen: bool,
 }
 
@@ -36,7 +37,9 @@ pub struct ChoiceCaption;
 /// A spawned tile: put `root` in the row with `ChildOf` and fill `picture`.
 #[derive(Clone, Copy, Debug)]
 pub struct ChoiceTileParts {
+    /// The tile, holding its [`ChoiceTile`]: place it with `ChildOf` and observe `Activate` on it.
     pub root: Entity,
+    /// The [`ChoicePicture`] box for the caller to fill.
     pub picture: Entity,
 }
 

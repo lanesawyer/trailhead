@@ -52,7 +52,9 @@ pub fn text_input_sized(lines: f32, font_size: Size, own: impl Scene) -> impl Sc
 /// what it holds. Several lines take Enter as a new line and never trigger it.
 #[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
 pub struct TextEntered {
+    /// The input's text entity, which carries the markers passed as `own`.
     pub entity: Entity,
+    /// What the input held when Enter was pressed.
     pub value: String,
 }
 

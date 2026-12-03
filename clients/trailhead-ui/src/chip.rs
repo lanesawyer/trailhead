@@ -57,6 +57,7 @@ pub struct ChipEdit<'w, 's> {
 }
 
 impl ChipEdit<'_, '_> {
+    /// Sets the chip's dot to `tone`, its words to `words` and its hint to `hint`, writing only what differs.
     pub fn set(&mut self, chip: Entity, tone: Token, words: &str, hint: &str) {
         if let Ok(mut h) = self.hints.get_mut(chip)
             && h.0 != hint

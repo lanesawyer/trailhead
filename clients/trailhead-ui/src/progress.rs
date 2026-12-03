@@ -25,9 +25,12 @@ impl Default for ProgressTone {
 /// Which text of a [`meter`] this is.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum MeterPart {
+    /// What is measured, at the line's start.
     #[default]
     Label,
+    /// How much, at the line's end.
     Value,
+    /// The dim line under the bar.
     Note,
 }
 

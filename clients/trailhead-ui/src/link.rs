@@ -15,6 +15,7 @@ use crate::spacing::space;
 /// The URL a [`link_button`] opens.
 #[derive(Component, Clone, Default)]
 pub struct ExternalLink {
+    /// The address handed to the system's browser when the button is pressed.
     pub url: String,
 }
 

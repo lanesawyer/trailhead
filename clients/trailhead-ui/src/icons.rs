@@ -25,76 +25,114 @@ impl Plugin for IconsPlugin {
     }
 }
 
+/// An icon from the embedded Lucide font, named as Lucide names it; draw one with [`icon_text`] or [`button_icon`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icon {
     /// A box with a lid: putting something away that can come back.
     Archive,
+    /// A box with an arrow rising out of it: bringing something back from the archive.
     ArchiveRestore,
     /// A circle with a slash: stopping or refusing something.
     Ban,
     /// A bell: something wants the person.
     Bell,
+    /// A robot's head: something done by a program rather than a person.
     Bot,
     /// A calendar page: a day, when something is due or planned.
     Calendar,
+    /// A check mark: done, confirmed or chosen.
     Check,
     /// Two checks: everything marked done or seen at once.
     CheckCheck,
+    /// A chevron pointing down: something opens below, as a menu or a section does.
     ChevronDown,
+    /// A chevron pointing right: something closed that opens, or a step onward.
     ChevronRight,
+    /// A chevron pointing up: something open that closes upward.
     ChevronUp,
+    /// An empty circle: not started, or not chosen.
     Circle,
+    /// An exclamation mark in a circle: something needs attention.
     CircleAlert,
+    /// A check in a circle: finished, or it went well.
     CircleCheck,
     /// A question mark in a circle: help, or a question.
     CircleHelp,
+    /// A cross in a circle: failed, or removed.
     CircleX,
+    /// Two overlapping sheets: copy to the clipboard.
     Copy,
+    /// Three dots in a row: more actions in a menu.
     Ellipsis,
+    /// A box with an arrow leaving its corner: opens outside the app, as a link in the browser does.
     ExternalLink,
+    /// An open eye: show, or what is shown.
     Eye,
     /// A factory with chimneys: something made by a process rather than a person.
     Factory,
+    /// A funnel: narrow a list down.
     Filter,
+    /// A flag on a pole: something marked to come back to, or a milestone.
     Flag,
+    /// Two footprints: a trail, or where someone has been.
     Footprints,
     /// Two branches joined by an arrow: a pull request.
     GitPullRequest,
+    /// Two hands shaking: an agreement, or something handed over.
     Handshake,
+    /// A clock face with an arrow running back round it: what happened before.
     History,
+    /// An i in a circle: information about something.
     Info,
     /// Three columns of bars of different lengths: a board of columns.
     Kanban,
     /// An open padlock: letting go of something held.
     LockOpen,
+    /// An arrow entering a doorway: sign in.
     LogIn,
+    /// A folded map: a place, or a view of everything laid out.
     Map,
     /// A square speech bubble: a comment or a message.
     MessageSquare,
+    /// A screen on a stand: the desktop, or a computer.
     Monitor,
+    /// A crescent moon: the dark theme.
     Moon,
     /// Boxes joined by lines: a graph of what depends on what.
     Network,
     /// A window with a panel along its right edge: open a side panel.
     PanelRightOpen,
+    /// A pencil: edit.
     Pencil,
+    /// A plus sign: add something new.
     Plus,
     /// Two arrows chasing round a circle: refresh.
     RefreshCw,
     /// Four corners of a frame: fit everything into view.
     Scan,
+    /// A magnifying glass: search.
     Search,
+    /// A paper plane: send.
     Send,
+    /// A cog: settings.
     Settings,
+    /// A shield: security, or something protected.
     Shield,
+    /// A signpost: a way to go, or a choice of directions.
     Signpost,
+    /// A sun: the light theme.
     Sun,
+    /// An exclamation mark in a triangle: a warning.
     TriangleAlert,
     /// An arrow curving back: undo.
     Undo2,
+    /// A head and shoulders: a person, or an account.
     User,
+    /// Radio waves fanning out: connected.
     Wifi,
+    /// Radio waves struck through: not connected.
     WifiOff,
+    /// A cross: close, or remove.
     X,
 }
 

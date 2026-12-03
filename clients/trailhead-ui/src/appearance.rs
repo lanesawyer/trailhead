@@ -27,7 +27,9 @@ pub enum ThemeChoice {
     /// Whatever the desktop prefers.
     #[default]
     Desktop,
+    /// The light theme, whatever the desktop prefers.
     Light,
+    /// The dark theme, whatever the desktop prefers.
     Dark,
 }
 
@@ -44,6 +46,7 @@ impl ThemeChoice {
         }
     }
 
+    /// The icon that goes with [`ThemeChoice::label`] on a button: a monitor, a sun or a moon.
     pub fn icon(self) -> Icon {
         match self {
             ThemeChoice::Desktop => Icon::Monitor,
@@ -56,6 +59,7 @@ impl ThemeChoice {
 /// The theme being worn: the person's choice, and what the desktop says. Set [`Appearance::choice`] to change it.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Appearance {
+    /// The person's choice; setting it repaints every node in the theme it picks.
     pub choice: ThemeChoice,
     /// Light or dark, as the desktop prefers, once it has said.
     desktop: Option<WindowTheme>,
@@ -66,6 +70,7 @@ pub struct Appearance {
 }
 
 impl Appearance {
+    /// Worn as `choice` says, before the desktop has said anything.
     pub fn new(choice: ThemeChoice) -> Self {
         Self { choice, ..default() }
     }
@@ -139,6 +144,8 @@ struct Asking(Task<Desktop>);
 /// Feathers' controls and the theme they're drawn in, worn as [`Appearance`] says. An app adds this and
 /// [`super::UiPlugin`]; without a theme every color is missing, and feathers draws missing ones in fuchsia.
 pub struct ThemePlugin {
+    /// The theme as the app painted it, dark; the plugin wears it light or in the desktop's accent as [`Appearance`]
+    /// says.
     pub theme: Theme,
     /// The person's choice, as the app kept it from last time.
     pub choice: ThemeChoice,

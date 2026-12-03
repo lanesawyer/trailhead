@@ -18,6 +18,7 @@ use super::{ButtonKind, Hint, Icon, button_icon, extent, layer, space};
 pub struct Menu {
     /// Holds the button and the popup.
     pub root: Entity,
+    /// The button that opens and closes the popup.
     pub button: Entity,
     /// Fill this with the menu's items.
     pub popup: Entity,
