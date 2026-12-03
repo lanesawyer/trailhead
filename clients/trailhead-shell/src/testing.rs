@@ -7,7 +7,8 @@
 //! and kept, not how it looks. Both give the app the shell's [`Connection`] state (`Offline` until a test sets it with
 //! [`set_connection`]), its [`ConnectionStatus`], the mirror, the record mirror and the outbox, with no net thread: a
 //! test fills the mirror with [`fill`] and [`feed`], an app's collections with [`fill_records`] and [`feed_record`],
-//! reads what the app sent with [`sent`], and answers it with [`answer`].
+//! reads what the app sent with [`sent`], and answers it with [`answer`]. [`one`], [`all_with`] and [`entities`] find
+//! what was spawned, and tell a change made in place from one that spawned anew.
 //!
 //! `shot` (the `shots` feature) draws the shell to PNGs, for an app's shots test.
 
@@ -96,6 +97,30 @@ pub fn show(app: &mut App, id: AppId) {
     app.world_mut().resource_mut::<Switching>().cancel();
     app.world_mut().resource_mut::<NextState<ActiveApp>>().set(ActiveApp(id));
     settle(app);
+}
+
+/// Every entity in the world, in order: the same before and after a change made in place, which spawns and despawns
+/// nothing.
+pub fn entities(app: &mut App) -> Vec<Entity> {
+    let world = app.world_mut();
+    let mut all: Vec<Entity> = world.query::<Entity>().iter(world).collect();
+    all.sort();
+    all
+}
+
+/// The entities holding a `C`, in order.
+pub fn all_with<C: Component>(app: &mut App) -> Vec<Entity> {
+    let world = app.world_mut();
+    let mut all: Vec<Entity> = world.query_filtered::<Entity, With<C>>().iter(world).collect();
+    all.sort();
+    all
+}
+
+/// The one entity holding a `C`. Panics, saying how many there are, unless there is exactly one.
+pub fn one<C: Component>(app: &mut App) -> Entity {
+    let found = all_with::<C>(app);
+    assert!(found.len() == 1, "{} entities hold a {}, not one", found.len(), std::any::type_name::<C>());
+    found[0]
 }
 
 /// Puts the connection in `to`, and settles.
@@ -238,6 +263,23 @@ mod tests {
         assert_eq!((out.len(), out[0].request.method()), (1, Method::Post));
         answer(&mut app, source, Outcome::Ok { version: None });
         assert_eq!(app.world().resource::<Answers>().0, [(source, Outcome::Ok { version: None })]);
+    }
+
+    #[derive(Component)]
+    struct Marker;
+
+    #[test]
+    fn one_finds_the_only_marked_entity_and_entities_lists_the_world() {
+        let mut app = headless(ShellPlugin::new().with(Other));
+        let before = entities(&mut app);
+        let marked = app.world_mut().spawn(Marker).id();
+        assert_eq!((one::<Marker>(&mut app), all_with::<Marker>(&mut app)), (marked, vec![marked]));
+        let after = entities(&mut app);
+        assert_eq!(after.len(), before.len() + 1);
+        assert!(after.contains(&marked) && after.is_sorted());
+        app.world_mut().spawn(Marker);
+        let two = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one::<Marker>(&mut app)));
+        assert!(two.is_err(), "two marked is not one");
     }
 
     const KEEPER: AppId = AppId("keeper");

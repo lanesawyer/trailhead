@@ -775,6 +775,9 @@ the outbox. So a test of an app that uses the connection needs no server:
   would; `feed(&mut app, sync_event(json!({..})))` hands it one event off the stream.
 - `sent(&mut app) -> Vec<Submit>` takes what the app sent since the last look, and
   `answer(&mut app, source, Outcome::..)` is the server's answer to the command sent from `source`.
+- `one::<Marker>(&mut app)` is the one entity holding one of the app's markers (and fails unless there is exactly
+  one), `all_with::<Marker>` is every one in order, and `entities(&mut app)` is every entity in the world in order:
+  the same list before and after a change shows it was made in place.
 
 <!-- shown: tests/guide/title.rs#test -->
 ```rust
@@ -832,7 +835,7 @@ What the example app's tests cover, and why each matters:
 - `the_settings_page_is_listed_under_the_app_and_its_button_resets_the_count`: the app's page is in the shell's
   settings under its name, filled when shown, and what its control does is kept.
 - `pressing_the_button_changes_the_count_line_and_nothing_else_is_respawned`: a change is made in place. The count
-  line keeps its entity and the set of entities is the same before and after, which is the kit's rule that a surface
+  line keeps its entity and `entities` is the same before and after, which is the kit's rule that a surface
   is spawned once and updated in place. `tests/design_system.rs` runs the kit's `redraws` scan for the same rule.
 - `notes::tests::an_add_and_a_remove_are_sent_as_commands_and_a_refusal_is_kept_to_show`: an app's writes to its own
   data, from fixtures (`fill_records`), checked with `sent` and answered with `answer`.

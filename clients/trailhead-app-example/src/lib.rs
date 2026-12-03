@@ -201,7 +201,7 @@ fn show_count(presses: Res<Presses>, mut lines: Query<&mut Text, With<CountLine>
 #[cfg(test)]
 mod tests {
     use trailhead_shell::ShellPlugin;
-    use trailhead_shell::testing::{OTHER, Other, headless, settle, show, windowed};
+    use trailhead_shell::testing::{OTHER, Other, all_with, entities, headless, one, settle, show, windowed};
 
     use super::*;
 
@@ -210,14 +210,12 @@ mod tests {
     }
 
     fn pages(app: &mut App) -> usize {
-        let world = app.world_mut();
-        world.query::<&ExamplePage>().iter(world).count()
+        all_with::<ExamplePage>(app).len()
     }
 
     fn count_line(app: &mut App) -> (Entity, String) {
-        let world = app.world_mut();
-        let (entity, text) = world.query_filtered::<(Entity, &Text), With<CountLine>>().single(world).unwrap();
-        (entity, text.0.clone())
+        let line = one::<CountLine>(app);
+        (line, app.world().get::<Text>(line).unwrap().0.clone())
     }
 
     #[test]
@@ -282,7 +280,7 @@ mod tests {
         let world = app.world_mut();
         let shown: Vec<_> = world.query::<&ShownPage>().iter(world).map(|p| p.0).collect();
         assert_eq!(shown, [COUNT_SETTINGS]);
-        let button = world.query_filtered::<Entity, With<ResetButton>>().single(world).unwrap();
+        let button = one::<ResetButton>(&mut app);
         app.world_mut().trigger(Activate { entity: button });
         settle(&mut app);
         assert_eq!(count(&app), 0);
@@ -310,24 +308,13 @@ mod tests {
         let mut app = windowed(ShellPlugin::new().with(Example).with(Other));
         let (line, words) = count_line(&mut app);
         assert_eq!(words, "Pressed 0 times");
-        let all = |app: &mut App| {
-            let world = app.world_mut();
-            let page = world.query_filtered::<Entity, With<ExamplePage>>().single(world).unwrap();
-            let mut all: Vec<Entity> = world.query::<Entity>().iter(world).collect();
-            all.sort();
-            (page, all)
-        };
-        let (page, before) = all(&mut app);
-        let button = {
-            let world = app.world_mut();
-            world.query_filtered::<Entity, With<PressButton>>().single(world).unwrap()
-        };
+        let (page, before) = (one::<ExamplePage>(&mut app), entities(&mut app));
+        let button = one::<PressButton>(&mut app);
         app.world_mut().trigger(Activate { entity: button });
         settle(&mut app);
         assert_eq!(count(&app), 1);
         assert_eq!(count_line(&mut app), (line, "Pressed 1 time".to_string()));
-        let (page_after, after) = all(&mut app);
-        assert_eq!(page_after, page);
-        assert_eq!(after, before);
+        assert_eq!(one::<ExamplePage>(&mut app), page);
+        assert_eq!(entities(&mut app), before);
     }
 }

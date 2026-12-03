@@ -338,7 +338,7 @@ mod tests {
     use trailhead_shell::commands::Method;
     use trailhead_shell::fixture::{app_event, id, record_json};
     use trailhead_shell::testing::{
-        Other, answer, feed_record, fill_records, headless, sent, set_connection, windowed,
+        Other, answer, entities, feed_record, fill_records, headless, one, sent, set_connection, windowed,
     };
 
     use super::*;
@@ -393,8 +393,9 @@ mod tests {
 
     /// Each row's text, and the entity holding it, in the order shown.
     fn rows(app: &mut App) -> Vec<(Entity, String)> {
+        let body = one::<NotesBody>(app);
         let world = app.world_mut();
-        let body = world.query_filtered::<&Children, With<NotesBody>>().single(world).unwrap().to_vec();
+        let body = world.get::<Children>(body).unwrap().to_vec();
         let mut texts = world.query::<(&ChildOf, &Truncated)>();
         body.iter()
             .map(|row| {
@@ -405,8 +406,8 @@ mod tests {
     }
 
     fn line(app: &mut App) -> String {
-        let world = app.world_mut();
-        world.query_filtered::<&Text, With<NotesLine>>().single(world).unwrap().0.clone()
+        let line = one::<NotesLine>(app);
+        app.world().get::<Text>(line).unwrap().0.clone()
     }
 
     #[test]
@@ -417,13 +418,7 @@ mod tests {
         assert_eq!(line(&mut app), "2 notes");
         let before = rows(&mut app);
         assert_eq!(before.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["milk", "bread"]);
-        let all = |app: &mut App| {
-            let world = app.world_mut();
-            let mut all: Vec<Entity> = world.query::<Entity>().iter(world).collect();
-            all.sort();
-            all
-        };
-        let everything = all(&mut app);
+        let everything = entities(&mut app);
 
         let changed = note("n1", "oat milk", 2);
         feed_record(
@@ -435,7 +430,7 @@ mod tests {
         );
         let after = rows(&mut app);
         assert_eq!(after, [(before[0].0, "oat milk".to_string()), before[1].clone()], "the same rows");
-        assert_eq!(all(&mut app), everything, "nothing spawned or despawned");
+        assert_eq!(entities(&mut app), everything, "nothing spawned or despawned");
 
         let mut added = note("n3", "jam", 1);
         added["created_at"] = json!("2026-10-02T00:00:00Z");
