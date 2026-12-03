@@ -204,6 +204,38 @@ pub trait ShellApp: Send + Sync + 'static {
 }
 // endregion: shell-app
 
+/// A boxed app is an app, so a binary can keep its apps in one list (`Vec<Box<dyn ShellApp>>`) for the shell it runs
+/// and the test that builds it, and give them in turn: `apps().into_iter().fold(shell, Shell::with)`.
+impl<A: ShellApp + ?Sized> ShellApp for Box<A> {
+    fn manifest(&self) -> Manifest {
+        (**self).manifest()
+    }
+
+    fn build(&self, app: &mut App) {
+        (**self).build(app);
+    }
+
+    fn build_ui(&self, app: &mut App) {
+        (**self).build_ui(app);
+    }
+
+    fn paint(&self, theme: &mut Theme) {
+        (**self).paint(theme);
+    }
+
+    fn link_jobs(&self) -> Vec<Box<dyn LinkJob>> {
+        (**self).link_jobs()
+    }
+
+    fn settings_pages(&self) -> Vec<SettingsPage> {
+        (**self).settings_pages()
+    }
+
+    fn collections(&self) -> Collections {
+        (**self).collections()
+    }
+}
+
 /// Moves an app to place `to` on the rail (and everywhere that follows its order), keeping the order for the next
 /// launch: what dragging an app's button on the rail, or Alt and Up or Down on it, does.
 #[derive(Event, Clone, Copy, PartialEq, Eq, Debug)]
@@ -683,6 +715,17 @@ mod tests {
         let app = app(ShellPlugin::new().with(Linked(seen.clone())));
         assert_eq!(*seen.lock().unwrap(), ["build"]);
         assert!(app.world().get_resource::<State<Connection>>().is_none());
+    }
+
+    #[test]
+    fn boxed_apps_from_one_list_are_held_in_its_order_whole() {
+        let list: Vec<Box<dyn ShellApp>> = vec![Box::new(Paged(TREES)), Box::new(Fake(NOTES))];
+        let mut app = crate::testing::windowed(list.into_iter().fold(ShellPlugin::new(), ShellPlugin::with));
+        assert_eq!(ids(&app), [TREES, NOTES]);
+        let pages = app.world().resource::<settings::SettingsPages>();
+        assert!(pages.iter().any(|p| p.group == "trees"), "the boxed app's settings pages are listed");
+        show(&mut app, NOTES);
+        assert_eq!(app.world().resource::<Seen>().0, ["draws notes", "enter notes"], "built and drawn");
     }
 
     #[test]

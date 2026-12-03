@@ -5,6 +5,7 @@
 
 use trailhead_shell::AppId;
 
+mod apps;
 mod fetch;
 mod mirror;
 mod notify;

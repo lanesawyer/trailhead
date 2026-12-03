@@ -966,6 +966,27 @@ as long as it ends by calling `Shell::run`. Under the update notice, while the s
 names the commit and when it is tried again; pressing it opens the settings on the Server page, which shows the
 failure's message and the end of cargo's output.
 
+A binary that names its apps twice, to the shell it runs and to a test that builds that shell headless, keeps them in
+one list instead. A boxed app is an app (`impl ShellApp for Box<A>`), so the list is a `Vec<Box<dyn ShellApp>>`:
+
+<!-- shown: tests/guide/apps.rs#list -->
+```rust
+/// Every app this binary holds, in the order the rail shows them.
+pub fn apps() -> Vec<Box<dyn ShellApp>> {
+    vec![Box::new(Named(AppId("notes"))), Box::new(Named(AppId("maps")))]
+}
+```
+
+and each takes it in turn with `fold`, the binary onto its `Shell` (`apps().into_iter().fold(shell, Shell::with)`) and
+the test onto a `ShellPlugin`:
+
+<!-- shown: tests/guide/apps.rs#test -->
+```rust
+let shell = headless(apps().into_iter().fold(ShellPlugin::new(), ShellPlugin::with));
+let held: Vec<AppId> = shell.world().resource::<Apps>().iter().map(|m| m.id).collect();
+assert_eq!(held, apps().iter().map(|a| a.manifest().id).collect::<Vec<_>>());
+```
+
 While the connection is live and the server has an apps repo (`[shell] repo`), the foot of the rail also holds an Ask
 button, above the update notice; under them is the bell (section 6, "Notifications"), in any shell with a connection,
 and under it all the gear that opens the settings (section 2, "Settings pages"). Ask opens a form for asking for a change to one of the apps the server's factory
