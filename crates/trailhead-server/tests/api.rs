@@ -825,7 +825,7 @@ async fn shell_build_says_whether_a_builder_runs_and_what_it_built() {
         trailhead_builder::State { current: built("b"), previous: built("a"), building: Some("c".into()), error: None };
     layout.save(&saved).unwrap();
     layout.mark_bad("x").unwrap();
-    state.shell.set(trailhead_builder::Builds::new(layout, trailhead_builder::System::new())).unwrap();
+    state.shell.set(trailhead_builder::Builds::new(layout.clone(), trailhead_builder::System::new())).unwrap();
     let human = std::fs::read_to_string(cfg.creds.file(Cred::User)).unwrap().trim().to_string();
     let api = Api { app: router(Arc::new(state)), human, _dir: dir };
     let r = api.as_human("GET", "/v1/shell/build", None).await;
@@ -834,6 +834,16 @@ async fn shell_build_says_whether_a_builder_runs_and_what_it_built() {
         r.body,
         json!({"configured": true, "current": "b", "previous": "a", "building": "c", "error": null, "bad": ["x"],
                "changes": [], "changes_total": 0})
+    );
+    let error = json!({"rev": "c", "message": "m", "output": "o", "at": at});
+    let error = serde_json::from_value(error).unwrap();
+    layout.save(&trailhead_builder::State { building: None, error: Some(error), ..saved.clone() }).unwrap();
+    let r = api.as_human("GET", "/v1/shell/build", None).await;
+    assert_eq!(
+        (&r.body["error"]["rev"], &r.body["retry_at"]),
+        (&json!("c"), &json!("1970-01-01T00:05:00Z")),
+        "a failed build says when it is tried again: {}",
+        r.body
     );
     for rev in ["x", "c", "HEAD"] {
         let r = api.as_human("GET", &format!("/v1/shell/source/{rev}"), None).await;

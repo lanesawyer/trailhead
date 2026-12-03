@@ -257,10 +257,15 @@ async fn a_failed_build_keeps_the_current_one_and_is_tried_again_on_a_backoff() 
     assert!(error.output.contains("error: in b"), "{}", error.output);
     assert_eq!(rig.builds(), ["a"]);
 
+    let builds = rig.builder.builds();
+    let after = |mins| Some(error.at + SignedDuration::from_mins(mins));
+    assert_eq!(builds.read(None).await.retry_at, after(5), "a shell is told when it is tried again");
+
     rig.fake.later(4);
     assert_eq!(rig.step_at("b").await, Step::Idle, "not before five minutes");
     rig.fake.later(1);
     assert_eq!(rig.step_at("b").await, Step::Failed("b".into()), "tried again five minutes after it failed");
+    assert_eq!(builds.read(None).await.retry_at, after(15), "ten minutes after the second failure");
     rig.fake.later(9);
     assert_eq!(rig.step_at("b").await, Step::Idle, "then ten after the second failure");
     rig.fake.later(1);
@@ -274,6 +279,7 @@ async fn a_failed_build_keeps_the_current_one_and_is_tried_again_on_a_backoff() 
     assert_eq!(rig.step_at("b").await, Step::Built("b".into()), "what failed it went away");
     assert_eq!(rig.slots(), (some("b"), some("a")));
     assert_eq!(rig.layout.read().error, None);
+    assert_eq!(builds.read(None).await.retry_at, None, "nothing to try again");
 }
 
 #[test]

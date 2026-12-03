@@ -111,6 +111,7 @@ impl Layout {
             previous: state.previous.map(|b| b.rev),
             building: state.building,
             error: state.error,
+            retry_at: None,
             bad: self.bad(),
             changes: Vec::new(),
             changes_total: 0,

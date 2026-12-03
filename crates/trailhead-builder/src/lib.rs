@@ -74,8 +74,19 @@ pub struct Builder<T> {
     looked: AtomicBool,
     /// The commit that failed last and how many times in a row, since this builder started. Kept in memory only:
     /// a restart tries the commit again anyway, and the backoff starts over from there.
-    failures: std::sync::Mutex<Option<(String, u32)>>,
+    failures: Failures,
     now: Clock,
+}
+
+/// The commit that failed last and how many times in a row, shared by a builder and its [`Builds`].
+type Failures = Arc<std::sync::Mutex<Option<(String, u32)>>>;
+
+/// When the commit that failed with `error` is due to be tried again: [`retry_delay`] after it failed, by how many
+/// times in a row it has failed here (once, when it failed before this builder started).
+fn next_try(failures: &Failures, error: &BuildError) -> Timestamp {
+    let failures = failures.lock().unwrap_or_else(|e| e.into_inner());
+    let count = failures.as_ref().filter(|(rev, _)| *rev == error.rev).map_or(1, |(_, n)| *n);
+    error.at.checked_add(retry_delay(count)).unwrap_or(error.at)
 }
 
 /// The time, as the builder reads it.
@@ -93,7 +104,7 @@ impl<T: Tools> Builder<T> {
             built: Arc::new(watch::Sender::new(0)),
             connectors: false,
             looked: AtomicBool::new(false),
-            failures: std::sync::Mutex::default(),
+            failures: Arc::default(),
             now: Arc::new(Timestamp::now),
         }
     }
@@ -114,6 +125,7 @@ impl<T: Tools> Builder<T> {
             checkout: self.checkout.clone(),
             origin: self.origin.clone(),
             built: self.built.clone(),
+            failures: self.failures.clone(),
         }
     }
 
@@ -174,12 +186,9 @@ impl<T: Tools> Builder<T> {
         Ok(step)
     }
 
-    /// Whether the commit that failed with `error` is due to be tried again: [`retry_delay`] after it failed, by
-    /// how many times in a row it has failed here (once, when it failed before this builder started).
+    /// Whether the commit that failed with `error` is due to be tried again ([`next_try`]).
     fn due(&self, error: &BuildError) -> bool {
-        let failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        let count = failures.as_ref().filter(|(rev, _)| *rev == error.rev).map_or(1, |(_, n)| *n);
-        (self.now)().duration_since(error.at) >= retry_delay(count)
+        (self.now)() >= next_try(&self.failures, error)
     }
 
     async fn build(&self, origin: &Origin, rev: &str) -> Result<(), String> {
@@ -300,6 +309,7 @@ pub struct Builds {
     checkout: Arc<RwLock<()>>,
     origin: Arc<std::sync::RwLock<Option<String>>>,
     built: Arc<watch::Sender<u64>>,
+    failures: Failures,
 }
 
 impl Builds {
@@ -312,6 +322,7 @@ impl Builds {
             checkout: Arc::default(),
             origin: Arc::default(),
             built: Arc::new(watch::Sender::new(0)),
+            failures: Arc::default(),
         }
     }
 
@@ -328,12 +339,14 @@ impl Builds {
         self.origin.read().unwrap_or_else(|e| e.into_inner()).as_deref().and_then(github_slug)
     }
 
-    /// The state, the bad builds and the apps repo ([`Builds::repo`]), and with `since` the commits after it up to
+    /// The state, the bad builds, the apps repo ([`Builds::repo`]) and when a failed build is tried again
+    /// ([`ShellBuild::retry_at`]), and with `since` the commits after it up to
     /// the newest build ([`ShellBuild::changes`]). The changes are left empty, never an error, when `since` isn't a commit hash, is
     /// the newest build or isn't in the builder's clone, and when git doesn't answer within [`CHANGES_WAIT`].
     pub async fn read(&self, since: Option<&str>) -> ShellBuild {
         let mut build = self.layout.read();
         build.repo = self.repo();
+        build.retry_at = build.error.as_ref().filter(|_| build.building.is_none()).map(|e| next_try(&self.failures, e));
         let Some(since) = since.filter(|s| is_rev(s)) else { return build };
         let Some(newest) = build.newest().filter(|n| is_rev(n) && *n != since).map(String::from) else { return build };
         let src = self.layout.src();

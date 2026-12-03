@@ -33,8 +33,14 @@ pub struct ShellBuild {
     pub previous: Option<String>,
     /// The commit being built now.
     pub building: Option<String>,
-    /// The last build that failed. It is not tried again; a newer commit is.
+    /// The last build that failed, kept until a build succeeds. A newer commit is built at once; this one, while it is
+    /// the newest, is tried again at `retry_at` and when the builder starts.
     pub error: Option<BuildError>,
+    /// When the builder next tries `error`'s commit again, on its first look after this: `None` with no error, while a
+    /// build runs, and from a server older than the retries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    pub retry_at: Option<Timestamp>,
     /// Builds the launcher found failing at start and fell back from. Never run again, and never built again.
     #[serde(default)]
     pub bad: Vec<String>,
