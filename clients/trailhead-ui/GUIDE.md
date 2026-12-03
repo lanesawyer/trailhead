@@ -116,15 +116,27 @@ What a press does is the caller's: put a marker on the button and observe `Activ
 opens a menu is `spawn_icon_menu`, with its chevron; a button that acts never has a chevron.
 
 A todo row's check, spawned with the row and kept in step with it in place (the press is the caller's, as for a
-button; the check shows what the data says, not what was pressed):
+button; the check shows what the data says, not what was pressed). In the row's `Keyed` spawn, which keeps the check's
+entity on the row:
 
+<!-- shown: examples/todo.rs#spawn -->
 ```rust
-commands.spawn_scene(check_circle(row.done, "Complete")).insert((CompleteCheck(row.key.clone()), ChildOf(line)));
-// In the row's `Keyed` update, with `checks: Query<&mut CheckCircle>`:
+let check = commands
+    .spawn_scene(check_circle(row.done, "Complete"))
+    .insert((CompleteCheck(row.key.clone()), ChildOf(line)))
+    .id();
+```
+
+and in its update, with `checks: Query<&mut CheckCircle>`:
+
+<!-- shown: examples/todo.rs#update -->
+```rust
 if let Ok(mut check) = checks.get_mut(check_entity) {
     check.set_if_neq(CheckCircle { checked: row.done });
 }
 ```
+
+`examples/todo.rs` is the whole list.
 
 ### A choice
 
@@ -385,8 +397,10 @@ screenshots this way, before and after, and opens a pair in the large view on a 
 | `ScrollbarFade` | `ScrollbarFade(pub f32)` (component) | How far a bar has faded in, 0 to 1, which the kit keeps; for a test to find. |
 | `SCROLLBAR_FADE_IN`, `SCROLLBAR_FADE_OUT` | `f32`, seconds | How long a bar takes to fade in (0.12) and out (0.18). |
 
-The pattern, from Lookout's sidebar:
+The pattern, as Lookout's sidebar has it (`examples/scroll.rs`, where `root` is a panel with `space::PANEL_INSET`
+padding):
 
+<!-- shown: examples/scroll.rs#pattern -->
 ```rust
 let frame = commands.spawn(scroll_frame()).insert(ChildOf(root)).id();
 let places = commands.spawn((scroll_body(), Places)).insert(ChildOf(frame)).id();
@@ -420,8 +434,18 @@ It finds the nearest of a `ScrollDown`, a `ScrollBoth` and a `Canvas` above what
 takes the whole turn: a list that scrolls inside a canvas scrolls, and a canvas inside a page that scrolls zooms
 rather than scrolling the page. Never add a wheel observer of your own for a canvas.
 
-A graph whose nodes are an app's own cards, kept in step with its data (Lookout's `graph.rs` is the full one):
+A graph whose nodes are an app's own cards, kept in step with its data (`examples/graph.rs`; Lookout's `graph.rs` is
+the full one). In the page's spawn system, once, the canvas filling the page:
 
+<!-- shown: examples/graph.rs#spawn -->
+```rust
+let parts = spawn_graph(&mut commands);
+commands.entity(parts.root).insert((PlanGraph, ChildOf(page)));
+```
+
+and the app's systems:
+
+<!-- shown: examples/graph.rs#recipe -->
 ```rust
 use bevy::prelude::*;
 use trailhead_ui::{Graph, GraphEdge, GraphNode, GraphNodeBox, spawn_graph};
@@ -437,10 +461,6 @@ struct Wanted {
     edges: Vec<(String, String)>,
 }
 
-// In the page's spawn system, once: the canvas fills the page.
-// let parts = spawn_graph(&mut commands);
-// commands.entity(parts.root).insert((PlanGraph, ChildOf(page)));
-
 fn set_graph(wanted: Res<Wanted>, mut graphs: Query<&mut Graph, With<PlanGraph>>) {
     let Ok(mut graph) = graphs.single_mut() else { return };
     let size = Vec2::new(240.0, 96.0);
@@ -451,9 +471,10 @@ fn set_graph(wanted: Res<Wanted>, mut graphs: Query<&mut Graph, With<PlanGraph>>
 }
 
 /// Draws a node's card in a new box; a card already drawn is updated in place by the card's own system.
-fn fill_boxes(boxes: Query<(Entity, &GraphNodeBox), Added<GraphNodeBox>>, mut commands: Commands) {
+fn fill_boxes(boxes: Query<(Entity, &GraphNodeBox), Added<GraphNodeBox>>, wanted: Res<Wanted>, mut commands: Commands) {
     for (entity, node) in &boxes {
-        commands.spawn((MyCard(node.key.clone()), ChildOf(entity)));
+        let title = wanted.nodes.iter().find(|(key, _)| *key == node.key).map_or("", |(_, title)| title.as_str());
+        commands.spawn_scene(card(&node.key, title)).insert((MyCard(node.key.clone()), ChildOf(entity)));
     }
 }
 ```
@@ -889,16 +910,25 @@ When layout or input misbehaves, measure rather than guess: log `ComputedNode` `
 
 ## 5. Recipes
 
-Each one is lifted from or closely modelled on real code; the file is named. They import from `trailhead_ui` and
-`bevy::prelude::*` (which brings `bsn!`, `bsn_list!`, `Scene` and `SceneList`), plus the `bevy::ui_widgets` names
-shown.
+Each recipe is a small example in `examples/`, built only from the kit's public API, that opens a window with
+`cargo run -p trailhead-ui --example <name>`; each is lifted from or closely modelled on real code, which is named.
+Each example's tests build it headless, under `MinimalPlugins` with no window or GPU, so `cargo test -p trailhead-ui`
+proves it runs, not only that it compiles. They import from `trailhead_ui` and `bevy::prelude::*` (which brings
+`bsn!`, `bsn_list!`, `Scene` and `SceneList`), plus the `bevy::ui_widgets` names shown.
+
+The code in this guide is those files' text. A block marked with `<!-- shown: <path>#<region> -->` just before it
+(an HTML comment, so it doesn't render) shows the file at `<path>`, from this directory, between its
+`// region: <region>` and `// endregion: <region>` lines, without the marker lines and its indentation; a region in
+several pieces is shown a blank line apart. `tests/guide.rs` fails when a block differs from its file, or when a
+`rust` block shows no file, so change the file and copy its text here.
 
 ### Recipe 1: a page with a title and a list kept in step with data
 
-Modelled on Lookout's `clients/trailhead-lookout/src/projects_page.rs` (`spawn_page`, `cells`, `sync_rows`), with the
-table replaced by plain rows. The page is spawned once when its state is entered; the rows follow the view models
-through `Keyed`; a changed row has its texts set in place.
+`examples/list.rs`, modelled on Lookout's `clients/trailhead-lookout/src/projects_page.rs` (`spawn_page`, `cells`,
+`sync_rows`), with the table replaced by plain rows. The page is spawned once when its state is entered; the rows
+follow the view models through `Keyed`; a changed row has its texts set in place.
 
+<!-- shown: examples/list.rs#recipe -->
 ```rust
 use bevy::prelude::*;
 use trailhead_ui::{BesideRail, Keyed, Surface, beside_rail, row, set_text, size, space, text, text_dim};
@@ -1012,6 +1042,7 @@ fn sync_lines(
 
 Registered under the page's state (in the shell, an app's own state or `ActiveApp`, as the shell guide explains):
 
+<!-- shown: examples/list.rs#register -->
 ```rust
 app.init_resource::<Wanted>()
     .init_resource::<Lines>()
@@ -1026,10 +1057,11 @@ For a long list, return early when nothing it reads has changed, as `sync_rows` 
 
 ### Recipe 2: a button that does something
 
-Copied from the example app, `clients/trailhead-app-example/src/lib.rs`. The logic is an event any caller (a test, a
-key binding) can trigger; the button is one such caller. The observer checks the pressed entity is its own, because an
-observer hears every `Activate`.
+`examples/button.rs`, as the example app (`clients/trailhead-app-example/src/lib.rs`) has it. The logic is an event any
+caller (a test, a key binding) can trigger; the button is one such caller. The observer checks the pressed entity is
+its own, because an observer hears every `Activate`.
 
+<!-- shown: examples/button.rs#recipe -->
 ```rust
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
@@ -1048,9 +1080,13 @@ fn on_button(activate: On<Activate>, buttons: Query<(), With<PressButton>>, mut 
         commands.trigger(Press);
     }
 }
+```
 
-// In the page's spawn system:
-// commands.queue_spawn_scene(button("Press", None, ButtonKind::Normal)).insert((PressButton, ChildOf(page)));
+In the page's spawn system:
+
+<!-- shown: examples/button.rs#spawn-button -->
+```rust
+commands.queue_spawn_scene(button("Press", None, ButtonKind::Normal)).insert((PressButton, ChildOf(page)));
 ```
 
 `on_button` goes in the drawing plugin (`app.add_observer(on_button)`), the observer of `Press` that changes state in
@@ -1058,10 +1094,11 @@ the logic plugin.
 
 ### Recipe 3: a dropdown whose choice changes state
 
-Modelled on Lookout's board header, `clients/trailhead-lookout/src/board/header.rs` (`on_pick`, `dress_header`,
-`update_header`). The select is tagged with a marker, a pick sets the state, and a change to the state from anywhere
-else is shown in place with `SelectEdit`.
+`examples/dropdown.rs`, modelled on Lookout's board header, `clients/trailhead-lookout/src/board/header.rs`
+(`on_pick`, `dress_header`, `update_header`). The select is tagged with a marker, a pick sets the state, and a change
+to the state from anywhere else is shown in place with `SelectEdit`.
 
+<!-- shown: examples/dropdown.rs#recipe -->
 ```rust
 use bevy::prelude::*;
 use trailhead_ui::{Picked, SelectEdit, field, select};
@@ -1137,16 +1174,16 @@ the same here, so `edit.set` only moves the chosen row; with options that change
 
 ### Recipe 4: a text updated in place
 
-Copied from the example app, `clients/trailhead-app-example/src/lib.rs` (`show_count`): the count line is spawned once
-with a marker and its `Text` is set when the count changes.
+`examples/button.rs` again, as the example app's `show_count`: the count line is spawned once with a marker and its
+`Text` is set when the count changes.
 
+<!-- shown: examples/button.rs#count -->
 ```rust
+use trailhead_ui::{set_text, size, text};
+
 /// The line that says how many times the button was pressed.
 #[derive(Component)]
 struct CountLine;
-
-// Spawned once with the page:
-// commands.queue_spawn_scene(text(count_words(presses.0), size::BODY)).insert((CountLine, ChildOf(page)));
 
 /// Keeps the count line in step with the count, in place.
 fn show_count(presses: Res<Presses>, mut lines: Query<&mut Text, With<CountLine>>) {
@@ -1158,14 +1195,23 @@ fn show_count(presses: Res<Presses>, mut lines: Query<&mut Text, With<CountLine>
 }
 ```
 
+Spawned once with the page:
+
+<!-- shown: examples/button.rs#spawn-count -->
+```rust
+commands.queue_spawn_scene(text(count_words(presses.0), size::BODY)).insert((CountLine, ChildOf(page)));
+```
+
 A chip is updated the same way through its editor, as Lookout's sidebar does (`update_chip` in
 `clients/trailhead-lookout/src/sidebar.rs`): `edit.set(chip, tone, words, &hint)` with `mut edit: ChipEdit`.
 
 ### Recipe 5: a field that adds on Enter, as its button does
 
-Modelled on Ticklist's add row (in the apps repo). A one-line `text_input` triggers `TextEntered` on its text entity
-when Enter is pressed; the button and the key end in the same event of the app's own, so neither path is special.
+`examples/add_field.rs`, modelled on Ticklist's add row (in the apps repo). A one-line `text_input` triggers
+`TextEntered` on its text entity when Enter is pressed; the button and the key end in the same event of the app's
+own, so neither path is special.
 
+<!-- shown: examples/add_field.rs#recipe -->
 ```rust
 use bevy::prelude::*;
 use bevy::text::EditableText;
@@ -1182,11 +1228,6 @@ struct AddField;
 
 #[derive(Component)]
 struct AddButton;
-
-// In the page's spawn system, in a row:
-// let holder = commands.spawn((Node { flex_grow: 1.0, min_width: px(0), ..default() }, ChildOf(bar))).id();
-// commands.queue_spawn_scene(text_input(1.0, bsn! { AddField })).insert(ChildOf(holder));
-// commands.queue_spawn_scene(button("Add", Some(Icon::Plus), ButtonKind::Primary)).insert((AddButton, ChildOf(bar)));
 
 fn on_enter(entered: On<TextEntered>, fields: Query<(), With<AddField>>, mut commands: Commands) {
     if fields.contains(entered.entity) {
@@ -1208,16 +1249,27 @@ fn on_add(
 }
 ```
 
+In the page's spawn system, in a row (`bar`):
+
+<!-- shown: examples/add_field.rs#spawn -->
+```rust
+let holder = commands.spawn((Node { flex_grow: 1.0, min_width: px(0), ..default() }, ChildOf(bar))).id();
+commands.queue_spawn_scene(text_input(1.0, bsn! { AddField })).insert(ChildOf(holder));
+commands.queue_spawn_scene(button("Add", Some(Icon::Plus), ButtonKind::Primary)).insert((AddButton, ChildOf(bar)));
+```
+
 In a test, `trailhead_ui::test_support::press_key(world, field, KeyCode::Enter, Key::Enter)` presses Enter on the field;
 `TextEntered` is triggered from an observer, so call `world.flush()` before looking for what it caused (section 6).
 
 ### Recipe 6: a settings modal for your app
 
-Modelled on Ticklist's settings (in the apps repo) and Lookout's, `clients/trailhead-lookout/src/settings.rs`. A gear
-opens a modal; its body is filled once, when `ModalSlots` arrives, with a section per group of settings. Settings
-fixed at spawn are spawned into the section's `rows`; a list that follows data (one toggle per project) is kept there by
-`Keyed`, so the modal is never redrawn. What a switch or a pick does is an observer of the app's, as for any control.
+`examples/settings_modal.rs`, modelled on Ticklist's settings (in the apps repo) and Lookout's,
+`clients/trailhead-lookout/src/settings.rs`. A gear opens a modal; its body is filled once, when `ModalSlots` arrives,
+with a section per group of settings. Settings fixed at spawn are spawned into the section's `rows`; a list that
+follows data (one toggle per project) is kept there by `Keyed`, so the modal is never redrawn. What a switch or a pick
+does is an observer of the app's, as for any control.
 
+<!-- shown: examples/settings_modal.rs#recipe -->
 ```rust
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, ValueChange};
@@ -1316,17 +1368,20 @@ fn on_toggle(change: On<ValueChange<bool>>, toggles: Query<&ProjectToggle>, mut 
 ```
 
 `ProjectsShown` (a resource holding `Vec<Shown>`), `SetShown` and the observer of `Picked` for `SortSelect` are the
-app's own. A modal with pages spawns `spawn_settings_tabs` into the body, a `tab` per page in its strip, and the page
-shown as a `settings_page()` in its pane: spawned when its tab is picked and despawned when another is, its settings and
-sections in it. The Trailhead shell's settings modal (`clients/trailhead-shell/src/settings_modal.rs`) is built this way,
-and an app in the shell adds pages to it rather than opening a modal of its own.
+app's own; the example has them, and forgets `Toggles` on `ModalClosed`, without which a second opening would find
+nothing to spawn. A modal with pages spawns `spawn_settings_tabs` into the body, a `tab` per page in its strip, and the
+page shown as a `settings_page()` in its pane: spawned when its tab is picked and despawned when another is, its
+settings and sections in it (recipe 8 has a strip turning pages). The Trailhead shell's settings modal
+(`clients/trailhead-shell/src/settings_modal.rs`) is built this way, and an app in the shell adds pages to it rather
+than opening a modal of its own.
 
 ### Recipe 7: a list a person can reorder
 
-Modelled on the Trailhead shell's rail (`clients/trailhead-shell/src/rail.rs`, `on_reordered` and `order_rail`, with
-`Apps::move_app` in `lib.rs`). The order is the app's data, kept where the app keeps things; the list is marked once,
-each item keyed by its id; a `Reordered` changes the data, and the nodes follow it in place.
+`examples/reorder.rs`, modelled on the Trailhead shell's rail (`clients/trailhead-shell/src/rail.rs`, `on_reordered`
+and `order_rail`, with `Apps::move_app` in `lib.rs`). The order is the app's data, kept where the app keeps things;
+the list is marked once, each item keyed by its id; a `Reordered` changes the data, and the nodes follow it in place.
 
+<!-- shown: examples/reorder.rs#recipe -->
 ```rust
 use bevy::prelude::*;
 use trailhead_ui::{ReorderItem, ReorderList, Reordered};
@@ -1343,10 +1398,6 @@ struct Things;
 #[derive(Component)]
 struct ThingRow(String);
 
-// In the page's spawn system, once:
-// let list = commands.spawn((Things, ReorderList::vertical(), Node { flex_direction: FlexDirection::Column, ..default() })).id();
-// for id in &order.0 { commands.spawn_scene(row_scene(id)).insert((ThingRow(id.clone()), ReorderItem(id.clone()), ChildOf(list))); }
-
 /// A move changes the order, and only the order. Logic: a test triggers `Reordered` with no page.
 fn on_reordered(moved: On<Reordered>, lists: Query<(), With<Things>>, mut order: ResMut<Order>) {
     if !lists.contains(moved.list) {
@@ -1354,12 +1405,18 @@ fn on_reordered(moved: On<Reordered>, lists: Query<(), With<Things>>, mut order:
     }
     if let Some(at) = order.0.iter().position(|id| *id == moved.key) {
         let id = order.0.remove(at);
-        order.0.insert(moved.to.min(order.0.len()), id);
+        let to = moved.to.min(order.0.len());
+        order.0.insert(to, id);
     }
 }
 
 /// Puts the rows in the order, in place, when it changes.
-fn order_rows(order: Res<Order>, lists: Query<(Entity, &Children), With<Things>>, rows: Query<&ThingRow>, mut commands: Commands) {
+fn order_rows(
+    order: Res<Order>,
+    lists: Query<(Entity, &Children), With<Things>>,
+    rows: Query<&ThingRow>,
+    mut commands: Commands,
+) {
     if !order.is_changed() {
         return;
     }
@@ -1372,10 +1429,96 @@ fn order_rows(order: Res<Order>, lists: Query<(Entity, &Children), With<Things>>
 }
 ```
 
+In the page's spawn system, once:
+
+<!-- shown: examples/reorder.rs#spawn -->
+```rust
+let list = commands.spawn((Things, ReorderList::vertical(), column)).id();
+for id in &order.0 {
+    commands.spawn_scene(row_scene(id)).insert((ThingRow(id.clone()), ReorderItem(id.clone()), ChildOf(list)));
+}
+```
+
 Run `order_rows` in `Update` before `UiPlace`, so the rows are in their new places in the frame the drag ends; a list
 kept by `Keyed` gets the same from a `sync` with the new order. A row's hint can say how to move it from the keys:
 `format!("{name} ({} moves it)", ReorderList::vertical().keys())`. A list with something that must stay put at its
 end (the rail's foot) leaves `ReorderItem` off it, and keeps it last in `replace_children`.
+
+### Recipe 8: tabs that turn pages
+
+`examples/tabs.rs`. A `tab_strip` raises `ValueChange<Option<Entity>>` on itself, naming the tab, when a tab is
+clicked or an arrow key moves along it; nothing in the kit writes `SelectedTab` back. The app keeps which page is
+shown, and the strip and the pages follow that, in place: every page is spawned once and hidden or shown.
+
+<!-- shown: examples/tabs.rs#recipe -->
+```rust
+use bevy::prelude::*;
+use bevy::ui_widgets::{ControlOrientation, SelectedTab, ValueChange};
+use trailhead_ui::{set_display, tab, tab_strip};
+
+/// The strip of tabs.
+#[derive(Component)]
+struct PageTabs;
+
+/// On each tab: the page it shows.
+#[derive(Component)]
+struct PageTab(usize);
+
+/// On each page: which it is.
+#[derive(Component)]
+struct Page(usize);
+
+/// Which page is shown: the app's own state, which the strip and the pages follow.
+#[derive(Resource, Default)]
+struct ShownPage(usize);
+
+/// A tab picked by a click or an arrow key turns to its page.
+fn on_tab(
+    change: On<ValueChange<Option<Entity>>>,
+    strips: Query<(), With<PageTabs>>,
+    tabs: Query<&PageTab>,
+    mut shown: ResMut<ShownPage>,
+) {
+    if !strips.contains(change.source) {
+        return;
+    }
+    if let Some(PageTab(page)) = change.value.and_then(|tab| tabs.get(tab).ok()) {
+        shown.0 = *page;
+    }
+}
+
+/// Marks the tab of the page shown and shows only that page, in place.
+fn show_page(
+    shown: Res<ShownPage>,
+    strips: Query<Entity, With<PageTabs>>,
+    tabs: Query<(Entity, &PageTab)>,
+    pages: Query<(Entity, &Page)>,
+    mut nodes: Query<&mut Node>,
+    mut commands: Commands,
+) {
+    if !shown.is_changed() {
+        return;
+    }
+    let picked = tabs.iter().find(|(_, tab)| tab.0 == shown.0).map(|(entity, _)| entity);
+    for strip in &strips {
+        commands.entity(strip).insert(SelectedTab(picked));
+    }
+    for (page, Page(at)) in &pages {
+        set_display(&mut nodes, page, *at == shown.0);
+    }
+}
+```
+
+In the page's spawn system, once:
+
+<!-- shown: examples/tabs.rs#spawn -->
+```rust
+let strip = commands.spawn_scene(tab_strip(ControlOrientation::Horizontal)).insert((PageTabs, ChildOf(root))).id();
+for (at, caption) in CAPTIONS.into_iter().enumerate() {
+    commands.spawn_scene(tab(caption, ControlOrientation::Horizontal)).insert((PageTab(at), ChildOf(strip)));
+    commands.spawn_scene(text(format!("The {caption} page"), size::BODY)).insert((Page(at), ChildOf(root)));
+}
+```
 
 ## 6. Checking your work
 
@@ -1400,14 +1543,16 @@ inside the rule to get a line through. An app adds rules about its own domain as
 `despawn_related`, a `despawn` of a loop's `child`, any `despawn` in a function named `redraw*`, a despawn in a loop
 followed by a spawn), skipping test modules. A function that opens and closes a surface (a modal's `redraw_form`) goes
 on the test's list as an `AllowedRedraw { path, function, why }`; an entry that finds nothing fails, as above. The kit
-reads the files, so an app's test needs no file access of its own:
+reads the files, so an app's test needs no file access of its own. The kit runs it over its examples
+(`tests/examples.rs`); an app runs it over `&["src"]`:
 
+<!-- shown: tests/examples.rs#redraws -->
 ```rust
 const REDRAWS: &[AllowedRedraw] = &[];
 
 #[test]
-fn the_app_updates_in_place() {
-    let found = lint::redraws(env!("CARGO_MANIFEST_DIR"), &["src"], REDRAWS);
+fn the_examples_update_in_place() {
+    let found = lint::redraws(env!("CARGO_MANIFEST_DIR"), &["examples"], REDRAWS);
     assert!(found.is_empty(), "\n{}", found.join("\n"));
 }
 ```

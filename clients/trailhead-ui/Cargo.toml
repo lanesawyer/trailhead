@@ -33,3 +33,48 @@ bevy = { version = "0.20", default-features = false, features = [
 open = "5"
 # png_image decodes a picture's bytes: Bevy is built without its image formats, and the shell already has png.
 png = "0.18"
+
+[dev-dependencies]
+# The examples open a window: Bevy's windowing and its default plugins.
+bevy = { version = "0.20", default-features = false, features = ["bevy_winit", "x11", "custom_cursor"] }
+
+# Each example's tests build its plugin headless, so `cargo test` proves it runs, not only that it compiles.
+[[example]]
+name = "button"
+test = true
+
+[[example]]
+name = "list"
+test = true
+
+[[example]]
+name = "dropdown"
+test = true
+
+[[example]]
+name = "add_field"
+test = true
+
+[[example]]
+name = "settings_modal"
+test = true
+
+[[example]]
+name = "reorder"
+test = true
+
+[[example]]
+name = "graph"
+test = true
+
+[[example]]
+name = "todo"
+test = true
+
+[[example]]
+name = "scroll"
+test = true
+
+[[example]]
+name = "tabs"
+test = true
