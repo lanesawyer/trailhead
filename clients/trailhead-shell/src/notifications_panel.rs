@@ -858,6 +858,7 @@ mod tests {
 
         let hour = focus_button(&mut app, FocusAct::Hour).0;
         app.world_mut().trigger(Activate { entity: hour });
+        // One frame, no more: a message unread for two message updates is dropped, and the fixed clock decides when.
         app.update();
         let out = sent(&mut app);
         let Call::SetNotificationSettings(put) = &out[0].request.call else { panic!("{:?}", out[0].request.call) };
