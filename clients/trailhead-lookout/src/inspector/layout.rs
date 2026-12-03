@@ -473,13 +473,7 @@ fn spawn_composer(
 ) -> Entity {
     let item =
         commands.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(space::ROWS), ..default() }).id();
-    let line = commands
-        .spawn_scene(bsn! { @row() })
-        .insert((
-            ChildOf(item),
-            Node { width: percent(100), column_gap: px(space::CONTROLS), align_items: AlignItems::Center, ..default() },
-        ))
-        .id();
+    let line = commands.spawn_scene(bsn! { @row() Node { width: { percent(100) } } }).insert(ChildOf(item)).id();
     let words = answering.as_ref().map_or_else(String::new, |q| format!("Answering: {q}"));
     let shown = display(answering.is_some());
     let answering_text = commands
