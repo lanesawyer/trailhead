@@ -143,6 +143,17 @@ mod tests {
         }
     }
 
+    /// Marks `fd` close-on-exec, so a process another test thread forks and execs meanwhile doesn't inherit it (a
+    /// leaked write end of the ready pipe would keep the parent's `read` from seeing EOF). `dup2` onto stdin clears it.
+    fn cloexec(fd: libc::c_int) {
+        // SAFETY: `fd` is an open descriptor this test owns.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            assert!(flags >= 0);
+            assert_eq!(libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC), 0);
+        }
+    }
+
     #[test]
     fn ctrl_c_on_a_terminal_restores_echo_and_dies_of_sigint() {
         let _forking = crate::FORKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -151,9 +162,13 @@ mod tests {
             let (mut master, mut slave) = (0, 0);
             let none = std::ptr::null_mut();
             assert_eq!(libc::openpty(&mut master, &mut slave, none, none.cast(), none.cast()), 0);
+            cloexec(master);
+            cloexec(slave);
             // The child writes one byte once `NoEcho::new` has returned with the handler armed.
             let mut ready = [0; 2];
             assert_eq!(libc::pipe(ready.as_mut_ptr()), 0);
+            cloexec(ready[0]);
+            cloexec(ready[1]);
             let pid = libc::fork();
             assert!(pid >= 0);
             if pid == 0 {
