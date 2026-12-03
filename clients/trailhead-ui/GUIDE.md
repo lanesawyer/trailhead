@@ -664,7 +664,10 @@ The rules, with their reasons:
   meaning already has, which should be an alias instead. An app's test asserts it is empty.
 - **Paint dark; the kit derives light and the accent.** `Theme::light` turns near-neutrals over and darkens colors that
   mean something; `Theme::with_accent` moves the accent's shades onto the desktop's. Which one is worn is
-  `Appearance`'s. The light theme is a first cut, not a designed palette.
+  `Appearance`'s. The light theme is a first cut, not a designed palette. One exception to turning over: a floating
+  surface (`SURFACE_FLOATING`) stays the lightest in the light theme, near white, as it is the lightest in the dark;
+  turned over it was a mid gray that a status's tone (`STATUS_WARN`, an app's status text) didn't read on (TRAIL-1169,
+  the trail map's chips).
 
 ### Text sizes
 

@@ -217,6 +217,8 @@ const ACCENT_HUE_SPREAD: f32 = 25.0;
 const PALE_ACCENT: f32 = 0.75;
 /// How much darker a color that means something is in the light theme, so it reads on a pale background.
 const LIGHT_DARKENING: f32 = 0.22;
+/// A floating surface in the light theme: near white, the lightest surface there as it is in the dark.
+const LIGHT_FLOATING: Color = Color::oklch(0.975, 0.004, 260.0);
 /// The darkest such a color gets, so a dark one doesn't turn black.
 const LIGHT_FLOOR: f32 = 0.35;
 /// How far apart two colors' channels may be and still count as the same color.
@@ -394,6 +396,9 @@ impl Theme {
         for (token, color) in theme.painted_light.clone() {
             theme.own_slot(&token.0, color);
         }
+        // Turned over, the lightest surface would be the darkest: a floating one stays the lightest, and its words in
+        // a status's tone read on it (the trail map's chips, TRAIL-1169).
+        theme.set(&token::SURFACE_FLOATING, LIGHT_FLOATING);
         theme
     }
 
@@ -635,6 +640,22 @@ mod tests {
         assert!(lightness(light.color(&token::TEXT)) < 0.5);
         let gap = lightness(light.color(&token::TEXT)) - lightness(light.color(&token::SURFACE_PANEL));
         assert!(gap.abs() > 0.3, "text has to stay readable: {gap}");
+    }
+
+    #[test]
+    fn a_floating_surface_is_the_lightest_in_either_theme_and_status_words_read_on_it() {
+        for theme in [Theme::new(), Theme::new().light()] {
+            let floating = lightness(theme.color(&token::SURFACE_FLOATING));
+            for surface in [token::SURFACE_WINDOW, token::SURFACE_PANEL, token::SURFACE_RAISED] {
+                assert!(floating > lightness(theme.color(&surface)), "floating over {surface}");
+            }
+        }
+        let light = Theme::new().light();
+        let floating = lightness(light.color(&token::SURFACE_FLOATING));
+        for tone in [token::TEXT, token::TEXT_DIM, token::STATUS_WARN, token::STATUS_DANGER, token::STATUS_OK] {
+            let gap = floating - lightness(light.color(&tone));
+            assert!(gap >= 0.3, "{tone} on a light floating surface is only {gap:.2} darker");
+        }
     }
 
     #[test]
