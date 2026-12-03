@@ -263,7 +263,7 @@ pub(super) fn finish_approve(
         approving.0 = false;
         let says = match describe(&d.outcome) {
             None => Notice::default(),
-            Some(why) => Notice::new(Tone::Error, format!("Not approved: {why}")),
+            Some(why) => Notice::new(Tone::Danger, format!("Not approved: {why}")),
         };
         for note in &notes {
             commands.entity(note).insert(says.clone());

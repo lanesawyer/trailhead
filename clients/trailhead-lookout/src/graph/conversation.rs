@@ -109,8 +109,8 @@ impl Turn {
 
     pub fn tone(&self) -> Tone {
         match self {
-            Turn::You => Tone::Warning,
-            Turn::Approved(_) => Tone::Success,
+            Turn::You => Tone::Warn,
+            Turn::Approved(_) => Tone::Ok,
             Turn::Planner | Turn::Queued | Turn::Idle(_) => Tone::Info,
         }
     }
@@ -452,7 +452,7 @@ pub(super) fn finish_reply(
         replying.0 = false;
         let says = match describe(&d.outcome) {
             None => Notice::default(),
-            Some(why) => Notice::new(Tone::Error, format!("The reply wasn't sent: {why}")),
+            Some(why) => Notice::new(Tone::Danger, format!("The reply wasn't sent: {why}")),
         };
         if matches!(d.outcome, Outcome::Ok { .. }) {
             for mut text in &mut inputs {
@@ -565,7 +565,7 @@ mod tests {
         assert_eq!(turn("needs_input", json!({"spec": {}}), &[]), Turn::Idle(Status::NeedsInput));
         let approved = turn("open", json!({"spec": {"approved": 1_790_000_000}}), &[]);
         assert!(matches!(approved, Turn::Approved(_)), "{approved:?}");
-        assert_eq!(approved.tone(), Tone::Success);
+        assert_eq!(approved.tone(), Tone::Ok);
         let working = plan_of(&spec("in_progress", json!({"spec": {}})), &[], Thread::default());
         assert!(reply_gate(&working).unwrap_err().contains("working"));
     }
@@ -661,7 +661,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "which db?"));
         let line = one::<TurnLine>(&mut app);
         let turn = app.world().get::<Notice>(line).unwrap().clone();
-        assert_eq!(turn, Notice::new(Tone::Warning, Turn::You.words()));
+        assert_eq!(turn, Notice::new(Tone::Warn, Turn::You.words()));
     }
 
     #[test]

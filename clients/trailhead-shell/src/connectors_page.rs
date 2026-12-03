@@ -449,7 +449,7 @@ pub fn page_notice(settings: &ConnectorSettings, live: bool, offline: Option<Str
     match &settings.load {
         Load::Loading => Notice::new(Tone::Info, "Reading the connectors…"),
         Load::Missing => Notice::new(Tone::Info, "This server doesn't know connectors: it is older than the window."),
-        Load::Failed(why) => Notice::new(Tone::Error, format!("Couldn't read the connectors: {why}")),
+        Load::Failed(why) => Notice::new(Tone::Danger, format!("Couldn't read the connectors: {why}")),
         Load::Loaded if settings.list.is_empty() && settings.runs_connectors == Some(false) => Notice::new(
             Tone::Info,
             "This server runs no connectors: it has no apps repo to build them from. Set one on the Server page, \
@@ -469,7 +469,7 @@ pub fn connector_notice(settings: &ConnectorSettings, id: &str, part: &Part, liv
     let Some(info) = settings.info(id) else { return Notice::default() };
     match part {
         Part::Broken => Notice::new(
-            Tone::Error,
+            Tone::Danger,
             format!(
                 "Its connector.toml doesn't read, so it can't be set or run: {}",
                 info.error.as_deref().unwrap_or_default()
@@ -478,20 +478,20 @@ pub fn connector_notice(settings: &ConnectorSettings, id: &str, part: &Part, liv
         Part::Error => match info.last_run.as_ref().and_then(|r| r.error.as_deref()) {
             Some(error) if !info.running => {
                 let (words, _) = error_text(error, settings.whole_errors.contains(id));
-                Notice::new(Tone::Error, format!("The last run failed: {words}"))
+                Notice::new(Tone::Danger, format!("The last run failed: {words}"))
             }
             _ => Notice::default(),
         },
         Part::Missing => match missing_text(info) {
             words if words.is_empty() => Notice::default(),
-            words => Notice::new(Tone::Warning, words),
+            words => Notice::new(Tone::Warn, words),
         },
         Part::SaveNotice => save_notice(settings, id, live),
         Part::SyncNotice => match settings.sync_state(id) {
             Syncing::Idle => Notice::default(),
             Syncing::Starting => Notice::new(Tone::Info, "Starting a run…"),
             Syncing::Started => Notice::new(Tone::Info, "Started a run. Its status above follows it."),
-            Syncing::Refused(why) => Notice::new(Tone::Error, format!("The server didn't start a run: {why}")),
+            Syncing::Refused(why) => Notice::new(Tone::Danger, format!("The server didn't start a run: {why}")),
         },
         _ => Notice::default(),
     }
@@ -502,7 +502,7 @@ pub fn connector_notice(settings: &ConnectorSettings, id: &str, part: &Part, liv
 fn save_notice(settings: &ConnectorSettings, id: &str, live: bool) -> Notice {
     let state = settings.save_state(id);
     if let Some(refusal) = &state.refusal {
-        return Notice::new(Tone::Error, format!("The server refused this: {refusal}"));
+        return Notice::new(Tone::Danger, format!("The server refused this: {refusal}"));
     }
     if !live {
         return Notice::default();
@@ -511,7 +511,7 @@ fn save_notice(settings: &ConnectorSettings, id: &str, live: bool) -> Notice {
         Gate::Blocked(why) => Notice::new(Tone::Info, why),
         Gate::Ready => Notice::new(Tone::Info, "Changed here, not saved yet."),
         Gate::Saving => Notice::new(Tone::Info, "Saving…"),
-        Gate::Unchanged if state.saved => Notice::new(Tone::Success, "Saved. The server runs it with these now."),
+        Gate::Unchanged if state.saved => Notice::new(Tone::Ok, "Saved. The server runs it with these now."),
         Gate::Unchanged => Notice::default(),
     }
 }
@@ -723,7 +723,7 @@ mod tests {
         assert_eq!(text_of(&mut app, "github", Part::LoginCommand), "trailhead connector login github");
         let login = part(&mut app, "github", Part::Login);
         assert!(shown(&app, login), "the command shows while a secret isn't set");
-        assert_eq!(notice_of(&mut app, "github", Part::Missing).tone, Tone::Warning);
+        assert_eq!(notice_of(&mut app, "github", Part::Missing).tone, Tone::Warn);
         let me = control(&mut app, "github", Some("me"))[0];
         assert_eq!(app.world().get::<EditableText>(me).unwrap().value(), "lane", "the field shows it");
         let sync = part(&mut app, "github", Part::Sync);
@@ -749,7 +749,7 @@ mod tests {
         });
         assert_eq!(
             notice_of(&mut app, "github", Part::SaveNotice),
-            Notice::new(Tone::Error, format!("The server refused this: {words}"))
+            Notice::new(Tone::Danger, format!("The server refused this: {words}"))
         );
         assert_eq!(app.world().get::<EditableText>(me).unwrap().value(), "lane", "what was typed stays");
     }
@@ -762,7 +762,7 @@ mod tests {
                                     "error": error});
         let mut app = app(vec![failed]);
         let notice = notice_of(&mut app, "github", Part::Error);
-        assert_eq!(notice, Notice::new(Tone::Error, "The last run failed: line 1\nline 2\nline 3\nline 4…"));
+        assert_eq!(notice, Notice::new(Tone::Danger, "The last run failed: line 1\nline 2\nline 3\nline 4…"));
         let whole = part(&mut app, "github", Part::WholeError);
         assert!(shown(&app, whole));
         app.world_mut().trigger(Activate { entity: whole });

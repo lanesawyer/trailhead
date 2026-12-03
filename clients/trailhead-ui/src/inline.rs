@@ -610,7 +610,7 @@ fn draw(
             }
         }
         if let Ok((Part::Error, mut notice)) = notices.get_mut(part) {
-            let wanted = Notice::new(Tone::Error, view.error);
+            let wanted = Notice::new(Tone::Danger, view.error);
             if *notice != wanted {
                 *notice = wanted;
             }

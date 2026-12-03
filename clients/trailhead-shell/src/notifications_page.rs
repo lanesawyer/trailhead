@@ -366,7 +366,7 @@ pub fn status_notice(prefs: &NotificationPrefs, live: bool, offline: Option<Stri
         return Notice::new(Tone::Info, format!("{why} Your settings are kept there, and show once it is."));
     }
     match (&prefs.error, prefs.answered) {
-        (Some(why), _) => Notice::new(Tone::Error, format!("Couldn't read your settings: {why}")),
+        (Some(why), _) => Notice::new(Tone::Danger, format!("Couldn't read your settings: {why}")),
         (None, false) => Notice::new(Tone::Info, "Reading your settings…"),
         (None, true) => Notice::default(),
     }
@@ -375,12 +375,12 @@ pub fn status_notice(prefs: &NotificationPrefs, live: bool, offline: Option<Stri
 /// What the notice over Save says: the server's refusal, that the edits aren't saved, or that they were.
 pub fn save_notice(page: &NotificationsPage, gate: &Gate, live: bool) -> Notice {
     if let Some(refusal) = &page.refusal {
-        return Notice::new(Tone::Error, format!("The server refused this: {refusal}"));
+        return Notice::new(Tone::Danger, format!("The server refused this: {refusal}"));
     }
     match gate {
         Gate::Ready => Notice::new(Tone::Info, "Not saved yet: the window goes on as before until you save."),
         Gate::Blocked(why) if live => Notice::new(Tone::Info, why.clone()),
-        Gate::Unchanged if page.saved => Notice::new(Tone::Success, "Saved. Every window follows it within a minute."),
+        Gate::Unchanged if page.saved => Notice::new(Tone::Ok, "Saved. Every window follows it within a minute."),
         _ => Notice::default(),
     }
 }
@@ -499,7 +499,7 @@ mod tests {
         answer(&mut app, out[0].source, Outcome::Failed("the server is busy".into()));
         assert_eq!(
             notice(&mut app, NotifyPart::SaveNotice),
-            Notice::new(Tone::Error, "The server refused this: the server is busy")
+            Notice::new(Tone::Danger, "The server refused this: the server is busy")
         );
         assert_eq!(pick(&mut app, "factory").1, Some(0), "the edit stays");
     }

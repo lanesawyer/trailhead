@@ -266,7 +266,7 @@ pub(super) fn on_node_act(
             };
             if let Some(why) = says {
                 for note in &notes {
-                    commands.entity(note).insert(Notice::new(Tone::Error, why.clone()));
+                    commands.entity(note).insert(Notice::new(Tone::Danger, why.clone()));
                 }
             }
         }
@@ -395,7 +395,7 @@ pub(super) fn finish_edit(
         } else if acts.contains(d.source) {
             let says = match describe(&d.outcome) {
                 None => Notice::default(),
-                Some(why) => Notice::new(Tone::Error, format!("Not split: {why}")),
+                Some(why) => Notice::new(Tone::Danger, format!("Not split: {why}")),
             };
             for note in &notes {
                 commands.entity(note).insert(says.clone());

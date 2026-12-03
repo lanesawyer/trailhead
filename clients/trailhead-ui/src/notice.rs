@@ -15,25 +15,28 @@ use crate::spacing::{radius, space, stroke};
 use crate::text::{size, text};
 use crate::theme::{BackgroundTone, BorderTone, TextTone, Token, token};
 
-/// What kind of news a message is, which picks its icon and color.
+/// What kind of news a message is, which picks its icon and color: each is drawn in the status token of its name
+/// (`token::STATUS_INFO`, `STATUS_OK`, `STATUS_WARN`, `STATUS_DANGER`).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Tone {
     /// Something under way, or worth knowing.
     #[default]
     Info,
-    Success,
+    /// It went well.
+    Ok,
     /// Nothing failed, or not outright, but it's worth reading before going on.
-    Warning,
-    Error,
+    Warn,
+    /// It failed.
+    Danger,
 }
 
 impl Tone {
     fn icon(self) -> Icon {
         match self {
             Tone::Info => Icon::Info,
-            Tone::Success => Icon::CircleCheck,
-            Tone::Warning => Icon::TriangleAlert,
-            Tone::Error => Icon::CircleAlert,
+            Tone::Ok => Icon::CircleCheck,
+            Tone::Warn => Icon::TriangleAlert,
+            Tone::Danger => Icon::CircleAlert,
         }
     }
 
@@ -41,9 +44,9 @@ impl Tone {
     pub fn token(self) -> Token {
         match self {
             Tone::Info => token::STATUS_INFO,
-            Tone::Success => token::STATUS_OK,
-            Tone::Warning => token::STATUS_WARN,
-            Tone::Error => token::STATUS_DANGER,
+            Tone::Ok => token::STATUS_OK,
+            Tone::Warn => token::STATUS_WARN,
+            Tone::Danger => token::STATUS_DANGER,
         }
     }
 
@@ -51,9 +54,9 @@ impl Tone {
     pub fn subtle(self) -> Token {
         match self {
             Tone::Info => token::STATUS_INFO_SUBTLE,
-            Tone::Success => token::STATUS_OK_SUBTLE,
-            Tone::Warning => token::STATUS_WARN_SUBTLE,
-            Tone::Error => token::STATUS_DANGER_SUBTLE,
+            Tone::Ok => token::STATUS_OK_SUBTLE,
+            Tone::Warn => token::STATUS_WARN_SUBTLE,
+            Tone::Danger => token::STATUS_DANGER_SUBTLE,
         }
     }
 }
@@ -161,7 +164,7 @@ mod tests {
     #[test]
     fn every_tone_has_its_own_icon_and_color() {
         let theme = crate::theme::Theme::new();
-        let tones = [Tone::Info, Tone::Success, Tone::Warning, Tone::Error];
+        let tones = [Tone::Info, Tone::Ok, Tone::Warn, Tone::Danger];
         for (i, a) in tones.iter().enumerate() {
             for b in &tones[i + 1..] {
                 assert_ne!(a.icon(), b.icon());
@@ -184,7 +187,7 @@ mod tests {
         app.update();
         assert_eq!(app.world().get::<Node>(notice).unwrap().display, Display::None);
 
-        app.world_mut().entity_mut(notice).insert(Notice::new(Tone::Error, "couldn't open it"));
+        app.world_mut().entity_mut(notice).insert(Notice::new(Tone::Danger, "couldn't open it"));
         app.update();
         assert_eq!(app.world().get::<Node>(notice).unwrap().display, Display::Flex);
         let mut texts = app.world_mut().query_filtered::<&Text, With<NoticeText>>();
@@ -201,7 +204,7 @@ mod tests {
             .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
             .init_asset::<bevy::text::Font>()
             .init_asset::<Image>();
-        let says = Notice::new(Tone::Error, "couldn't open it");
+        let says = Notice::new(Tone::Danger, "couldn't open it");
         let mut commands = app.world_mut().commands();
         let queued = commands.queue_spawn_scene(notice()).insert(says.clone()).id();
         let spawned = commands.spawn_scene(notice()).insert(says.clone()).id();
@@ -219,7 +222,7 @@ mod tests {
             .init_asset::<bevy::text::Font>()
             .init_asset::<Image>()
             .add_systems(Update, sync_notices);
-        let says = Notice::new(Tone::Warning, "not connected");
+        let says = Notice::new(Tone::Warn, "not connected");
         let notice = app.world_mut().commands().queue_spawn_scene(notice_with(says.clone())).id();
         app.update();
         assert_eq!(app.world().get::<Notice>(notice), Some(&says));

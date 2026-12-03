@@ -625,16 +625,16 @@ fn show_answers(
         said = Some(match &d.outcome {
             Outcome::Ok { .. } => Notice::new(Tone::Info, ""),
             Outcome::Conflict { message, .. } | Outcome::RateLimited { message, .. } => {
-                Notice::new(Tone::Error, message.clone())
+                Notice::new(Tone::Danger, message.clone())
             }
-            Outcome::Forbidden(message) => Notice::new(Tone::Error, format!("Not allowed: {message}")),
-            Outcome::Failed(message) => Notice::new(Tone::Error, message.clone()),
+            Outcome::Forbidden(message) => Notice::new(Tone::Danger, format!("Not allowed: {message}")),
+            Outcome::Failed(message) => Notice::new(Tone::Danger, message.clone()),
         });
     }
     if history.is_changed()
         && let Some(why) = history.error()
     {
-        said = Some(Notice::new(Tone::Error, format!("Couldn't read older ones: {why}")));
+        said = Some(Notice::new(Tone::Danger, format!("Couldn't read older ones: {why}")));
     }
     let Some(said) = said else { return };
     for mut notice in &mut notices {

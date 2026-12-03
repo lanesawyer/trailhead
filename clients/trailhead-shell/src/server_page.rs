@@ -358,13 +358,13 @@ fn show_parts(
     let absent = match config {
         Some(c) if !c.factory_built => Notice::new(Tone::Info, "This server was built without the factory."),
         Some(c) if c.factory.is_none() => {
-            Notice::new(Tone::Warning, "The file's [factory] table doesn't load, so it can't be edited here.")
+            Notice::new(Tone::Warn, "The file's [factory] table doesn't load, so it can't be edited here.")
         }
         _ => Notice::default(),
     };
     let problem = config.and_then(|c| c.problem.as_ref()).map_or_else(Notice::default, |p| {
         Notice::new(
-            Tone::Warning,
+            Tone::Warn,
             format!("As the file stands, the server would refuse it at its next start, or turn its builder off: {p}"),
         )
     });
@@ -425,9 +425,9 @@ fn status_notice(settings: &ServerSettings, live: bool, offline: Option<String>)
             "This server doesn't offer its settings to the window: it is older than the window, or reads no user \
              config. Edit its config.toml by hand.",
         ),
-        Load::Failed(why) => Notice::new(Tone::Error, format!("Couldn't read the server's settings: {why}")),
+        Load::Failed(why) => Notice::new(Tone::Danger, format!("Couldn't read the server's settings: {why}")),
         Load::Loaded if settings.changed_on_disk => Notice::new(
-            Tone::Warning,
+            Tone::Warn,
             "The file changed on disk since the page read it, so nothing was saved. The page now shows what the file \
              says.",
         ),
@@ -513,7 +513,7 @@ fn show_sections(
 pub fn section_notice(settings: &ServerSettings, section: Section, live: bool, offline: Option<String>) -> Notice {
     let state = settings.save_state(section);
     if let Some(refusal) = &state.refusal {
-        return Notice::new(Tone::Error, format!("The server refused this: {refusal}"));
+        return Notice::new(Tone::Danger, format!("The server refused this: {refusal}"));
     }
     if let Gate::Blocked(why) = settings.gate(section, live, offline) {
         return Notice::new(Tone::Info, why);
@@ -529,7 +529,7 @@ pub fn section_notice(settings: &ServerSettings, section: Section, live: bool, o
         } else {
             "Saved to the file. It is what the server already runs."
         };
-        return Notice::new(Tone::Success, words);
+        return Notice::new(Tone::Ok, words);
     }
     Notice::default()
 }
@@ -597,7 +597,7 @@ mod tests {
             SectionState { refusal: Some("[shell] jobs must be at least 1".into()), ..Default::default() };
         settle(&mut app);
         let (notice, _) = section(&mut app, Section::Builds);
-        assert_eq!(notice, Notice::new(Tone::Error, "The server refused this: [shell] jobs must be at least 1"));
+        assert_eq!(notice, Notice::new(Tone::Danger, "The server refused this: [shell] jobs must be at least 1"));
         assert_eq!(typed(&app, jobs), "4", "what was typed stays");
     }
 
@@ -624,7 +624,7 @@ mod tests {
         let restart = world.query::<(Entity, &ServerPart)>().iter(world).find(|(_, p)| **p == ServerPart::Restart);
         assert_ne!(world.get::<Node>(restart.unwrap().0).unwrap().display, Display::None);
         let (notice, can_save) = section(&mut app, Section::Builds);
-        assert_eq!(notice.tone, Tone::Success);
+        assert_eq!(notice.tone, Tone::Ok);
         assert!(!can_save, "what was saved is what the file says");
     }
 }

@@ -278,7 +278,7 @@ fn show_problem(
     if !problem.is_changed() && added.is_empty() {
         return;
     }
-    let says = Notice::new(Tone::Error, problem.0.clone().unwrap_or_default());
+    let says = Notice::new(Tone::Danger, problem.0.clone().unwrap_or_default());
     for mut notice in &mut notices {
         notice.set_if_neq(says.clone());
     }

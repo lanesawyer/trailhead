@@ -360,7 +360,7 @@ fn show_notice(
     mut parts: Query<(&AskPart, &mut Notice)>,
 ) {
     let says = match (&form.error, gate(&form, connection.as_deref(), status.as_deref())) {
-        (Some(error), _) => Notice::new(Tone::Error, error.clone()),
+        (Some(error), _) => Notice::new(Tone::Danger, error.clone()),
         (None, Gate::Blocked(why)) => Notice::new(Tone::Info, why),
         _ => Notice::default(),
     };
@@ -429,7 +429,7 @@ fn show_asked(form: Res<AskForm>, mut parts: Query<(&AskPart, Option<&mut Text>,
                 if let Some(mut notice) = notice
                     && notice.message != notes
                 {
-                    *notice = Notice::new(Tone::Warning, notes.clone());
+                    *notice = Notice::new(Tone::Warn, notes.clone());
                 }
                 continue;
             }
@@ -702,7 +702,7 @@ mod tests {
         assert!(said[3].contains("on TN-1 in Lookout, as a question waiting on you"), "{}", said[3]);
         assert!(lines.iter().all(|l| shown(&app, *l)));
         let notes = notice(&app, part(&app, AskPart::Notes));
-        assert_eq!(notes, (Tone::Warning, "There is no `factory` agent yet.".into()));
+        assert_eq!(notes, (Tone::Warn, "There is no `factory` agent yet.".into()));
         assert_eq!((shown(&app, ask), shown(&app, cancel), shown(&app, done)), (false, false, true));
         assert!(app.world().get::<ModalLocked>(panel).is_none());
 
@@ -720,7 +720,7 @@ mod tests {
         press(&mut app, ask);
         app.world_mut().write_message(AskReply { seq: 1, result: Err("NOTE isn't an app in lane/apps".into()) });
         settle(&mut app);
-        assert_eq!(notice(&app, part(&app, AskPart::Notice)), (Tone::Error, "NOTE isn't an app in lane/apps".into()));
+        assert_eq!(notice(&app, part(&app, AskPart::Notice)), (Tone::Danger, "NOTE isn't an app in lane/apps".into()));
         let field = part(&app, AskPart::Text);
         assert_eq!(app.world().get::<EditableText>(field).unwrap().value().to_string(), "A Completed view");
         assert!(shown(&app, part(&app, AskPart::Form)));
