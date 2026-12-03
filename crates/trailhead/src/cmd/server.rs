@@ -23,7 +23,7 @@ pub(crate) async fn server(url: &str, cmd: &ServerCmd, json: bool) -> Result<()>
         ServerCmd::Status => match health().await {
             Some(info) if json => {
                 let unit = local_scope(&paths, local, &info);
-                print_json(&status_json(serde_json::to_value(&info)?, unit.as_deref()));
+                print_json(&status_json(serde_json::to_value(&info)?, unit.as_deref(), client::can_start_scoped()));
             }
             Some(info) => {
                 let mut parts = vec!["running".to_string()];
@@ -54,7 +54,7 @@ pub(crate) async fn server(url: &str, cmd: &ServerCmd, json: bool) -> Result<()>
                 if let Some(unit) = local_scope(&paths, local, &info) {
                     println!("scope {unit}");
                     if client::is_shared_scope(&unit) {
-                        println!("{}", shared_scope_warning(client::can_start_scoped()));
+                        println!("{}", shared_scope_warning(&unit, client::can_start_scoped()));
                     }
                 }
                 if let Some(runs) = info.runs_in_flight {
@@ -111,11 +111,15 @@ pub(crate) async fn server(url: &str, cmd: &ServerCmd, json: bool) -> Result<()>
 
 /// The warning for a server in a shared scope. A restart only helps when a scoped start would work from here;
 /// otherwise `start_local_server` falls back to running unscoped and lands in the same scope again.
-fn shared_scope_warning(can_scope: bool) -> String {
+fn shared_scope_warning(unit: &str, can_scope: bool) -> String {
     let base =
         "warning: the server shares a scope with an app, terminal or login session; ending it would stop the server";
     if can_scope {
         format!("{base} (`trailhead server restart` starts it in its own)")
+    } else if is_container_scope(unit) {
+        format!(
+            "{base}. This looks like a container, where there is no systemd user manager to give it its own scope and `loginctl enable-linger` doesn't apply. Run the server as the container's main process instead (`trailhead serve`), so the container's lifetime is the server's"
+        )
     } else {
         format!(
             "{base}. `trailhead server restart` can't help: there is no reachable systemd user manager to give it its own scope (no user runtime dir, or `systemd-run --user` unavailable). On a login session, `loginctl enable-linger` keeps a user manager running"
@@ -123,16 +127,24 @@ fn shared_scope_warning(can_scope: bool) -> String {
     }
 }
 
+/// Whether a cgroup scope belongs to a container runtime (`docker-<id>.scope`, `libpod-<id>.scope`, `crio-`,
+/// `cri-containerd-`), which has no login session or user manager behind it.
+fn is_container_scope(unit: &str) -> bool {
+    ["docker-", "libpod-", "crio-", "cri-containerd-"].iter().any(|p| unit.starts_with(p))
+}
+
 /// The systemd unit the server runs in, when it is local, ours and this machine can say.
 fn local_scope(paths: &trailhead_server::Paths, local: bool, info: &client::Health) -> Option<String> {
     if local && client::is_ours(paths, info) { info.pid.and_then(client::server_unit) } else { None }
 }
 
-/// The health document for `status --json`, plus `scope` and `shared_scope` when the scope is known.
-fn status_json(mut health: serde_json::Value, unit: Option<&str>) -> serde_json::Value {
+/// The health document for `status --json`, plus `scope`, `shared_scope` and `can_scope` (whether `server restart`
+/// could start the server in its own scope) when the scope is known.
+fn status_json(mut health: serde_json::Value, unit: Option<&str>, can_scope: bool) -> serde_json::Value {
     if let (Some(unit), Some(obj)) = (unit, health.as_object_mut()) {
         obj.insert("scope".into(), json!(unit));
         obj.insert("shared_scope".into(), json!(client::is_shared_scope(unit)));
+        obj.insert("can_scope".into(), json!(can_scope));
     }
     health
 }
@@ -179,21 +191,32 @@ mod tests {
 
     #[test]
     fn shared_scope_warning_suggests_restart_only_when_it_can_scope() {
-        assert!(shared_scope_warning(true).contains("`trailhead server restart` starts it"));
-        let w = shared_scope_warning(false);
+        assert!(shared_scope_warning("session-3.scope", true).contains("`trailhead server restart` starts it"));
+        let w = shared_scope_warning("session-3.scope", false);
         assert!(!w.contains("starts it in its own"));
         assert!(w.contains("loginctl enable-linger"));
     }
 
     #[test]
+    fn shared_scope_warning_points_containers_at_the_main_process() {
+        let w = shared_scope_warning("docker-0123abcd.scope", false);
+        assert!(w.contains("container's main process"));
+        assert!(!w.contains("keeps a user manager running"));
+        assert!(is_container_scope("libpod-ab12.scope"));
+        assert!(!is_container_scope("session-3.scope"));
+    }
+
+    #[test]
     fn status_json_adds_scope_and_shared_scope_flag() {
-        let v = status_json(json!({ "pid": 1 }), Some("app-gnome-code-1.scope"));
+        let v = status_json(json!({ "pid": 1 }), Some("app-gnome-code-1.scope"), true);
+        assert_eq!(v["can_scope"], true);
         assert_eq!(v["scope"], "app-gnome-code-1.scope");
         assert_eq!(v["shared_scope"], true);
-        let v = status_json(json!({ "pid": 1 }), Some("vte-spawn-0a1b.scope"));
+        let v = status_json(json!({ "pid": 1 }), Some("vte-spawn-0a1b.scope"), false);
+        assert_eq!(v["can_scope"], false);
         assert_eq!(v["shared_scope"], true);
-        let v = status_json(json!({ "pid": 1 }), Some("trailhead-server-1.scope"));
+        let v = status_json(json!({ "pid": 1 }), Some("trailhead-server-1.scope"), true);
         assert_eq!(v["shared_scope"], false);
-        assert_eq!(status_json(json!({ "pid": 1 }), None), json!({ "pid": 1 }));
+        assert_eq!(status_json(json!({ "pid": 1 }), None, true), json!({ "pid": 1 }));
     }
 }
