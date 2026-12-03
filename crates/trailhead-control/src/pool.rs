@@ -31,6 +31,11 @@ const PREPARE_FAILURES_BEFORE_DESTROY: u32 = 2;
 /// which only grow, and no wait frees (TRAIL-1633). Well under the waits a task is given before it parks.
 const SHORT_PREFLIGHTS_BEFORE_DESTROY: u32 = 3;
 
+/// A duration in whole milliseconds, for log fields.
+fn millis(d: std::time::Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
 impl Factory {
     /// Prepares `sandbox`'s checkout under install egress. The control plane can't see the checkout, so the daemon
     /// first says which hosts the `[stack]` tools it will install need; exactly
@@ -40,7 +45,7 @@ impl Factory {
         let began = Instant::now();
         tracing::info!(sandbox = %sandbox.name, cold, setup = req.setup.as_ref().map(|c| c.command.as_str()), "preparing the sandbox");
         let result = self.prepare_checkout(p, sandbox, req).await;
-        let took_ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let took_ms = millis(began.elapsed());
         match &result {
             Ok(()) => tracing::info!(sandbox = %sandbox.name, cold, took_ms, "sandbox prepared"),
             Err(e) => tracing::info!(sandbox = %sandbox.name, cold, took_ms, error = %e, "sandbox prepare failed"),
@@ -231,7 +236,8 @@ impl Factory {
         {
             tracing::warn!(sandbox = %sandbox.name, "setup failed on a rework; starting the agent with the output");
             setup_failure = Some(output.clone());
-            prepared = p.daemon.prepare(&sandbox.id, PrepareRequest { setup: None, ..prepare }).await;
+            prepared =
+                self.prepare_sandbox(p, &sandbox, PrepareRequest { setup: None, ..prepare }, warm.is_none()).await;
         }
         if let Err(e) = prepared {
             self.prepare_failed(p, &sandbox, &busy, &e).await;
@@ -258,10 +264,10 @@ impl Factory {
             p.compute.set_egress(&sandbox.id, &self.agent_egress()).await?;
             tracing::info!(
                 sandbox = %sandbox.name,
-                restore_s = restored.as_secs(),
-                prepare_s = prepare_took.as_secs(),
-                checkpoint_s = rewarm.then(|| checkpointing.elapsed().as_secs()),
-                total_s = began.elapsed().as_secs(),
+                restore_ms = millis(restored),
+                prepare_ms = millis(prepare_took),
+                checkpoint_ms = rewarm.then(|| millis(checkpointing.elapsed())),
+                total_ms = millis(began.elapsed()),
                 "worker sandbox ready"
             );
             Ok::<_, Error>(labels)
