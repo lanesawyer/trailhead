@@ -245,7 +245,7 @@ fn read(since: String) -> Fetch {
 
 /// Notes a newer build than this one and what it brings, the repo the builds are of, and the build that failed. A
 /// failed read leaves them as they were.
-fn hear(
+pub(crate) fn hear(
     mut replies: MessageReader<BuildReply>,
     this: Res<ThisBuild>,
     here: Res<BuiltHere>,

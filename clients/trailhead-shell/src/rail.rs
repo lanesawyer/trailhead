@@ -86,7 +86,10 @@ impl Plugin for RailUiPlugin {
             .add_observer(on_open)
             .add_observer(on_reordered)
             .add_observer(on_build_failed)
-            .add_systems(Update, (order_rail, mark_shown, show_update, show_build_failed, show_ask, show_bell));
+            .add_systems(Update, (order_rail, mark_shown, show_ask, show_bell))
+            // After the reply is heard, so the rail says it in the same frame: the window draws on input, and a
+            // frame's lag could sit on screen until the next one.
+            .add_systems(Update, (show_update, show_build_failed).after(crate::update::hear));
     }
 }
 
