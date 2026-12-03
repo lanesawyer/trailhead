@@ -36,6 +36,7 @@ use trailhead_model::{
     Agent, Attachment, Claim, Comment, CommentKind, Grade, Priority, Project, Status, Task, TaskDetail, TaskKey,
     TaskPlan, User,
 };
+use trailhead_shell::AppObservers;
 #[cfg(test)]
 use trailhead_shell::commands::Method;
 use trailhead_shell::commands::{CommandDone, Outcome, Request, Submit};
@@ -294,7 +295,9 @@ impl Plugin for InspectorPlugin {
             .add_message::<Refetch>()
             .add_observer(on_pick)
             .add_observer(on_close_request)
-            .add_observer(on_escape)
+            // The inspector's panel lives the whole session, hidden while another app is shown: that app's Escape is
+            // not for it.
+            .add_app_observer(crate::LOOKOUT, on_escape)
             .add_systems(Update, (track_events, rebuild, settle).chain());
     }
 }
@@ -317,7 +320,7 @@ impl Plugin for InspectorUiPlugin {
             .add_observer(on_open_composer)
             .add_observer(on_compose_press)
             .add_observer(on_step)
-            .add_observer(on_step_key)
+            .add_app_observer(crate::LOOKOUT, on_step_key)
             .add_observer(on_menu_item)
             .add_observer(on_inline_edited)
             .add_observer(on_inline_chosen)

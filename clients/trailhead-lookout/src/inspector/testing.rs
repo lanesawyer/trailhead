@@ -82,6 +82,7 @@ pub(super) fn app() -> App {
         .init_asset::<bevy::text::Font>()
         .init_asset::<Image>()
         .init_state::<Connection>()
+        .insert_state(trailhead_shell::ActiveApp(crate::LOOKOUT))
         .init_resource::<ConnectionStatus>()
         .add_plugins((
             trailhead_shell::mirror::MirrorPlugin,

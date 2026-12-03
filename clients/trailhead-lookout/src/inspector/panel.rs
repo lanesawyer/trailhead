@@ -347,6 +347,7 @@ mod tests {
     use super::super::testing::*;
     use super::*;
     use crate::widgets::ScrollDown;
+    use trailhead_shell::ActiveApp;
 
     #[test]
     fn the_window_dropdown_sets_how_far_back_revert_goes() {
@@ -523,7 +524,10 @@ mod tests {
 
     fn closing_app() -> App {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins).add_plugins(trailhead_shell::mirror::MirrorPlugin).add_plugins(InspectorPlugin);
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(ActiveApp(crate::LOOKOUT))
+            .add_plugins(trailhead_shell::mirror::MirrorPlugin)
+            .add_plugins(InspectorPlugin);
         app
     }
 
@@ -544,6 +548,17 @@ mod tests {
         let target = app.world_mut().spawn_empty().id();
         escape(&mut app, target);
         assert_eq!(app.world().resource::<Selection>().0, None);
+    }
+
+    #[test]
+    fn escape_while_another_app_is_shown_leaves_the_inspector() {
+        let mut app = closing_app();
+        open_inspector(&mut app);
+        app.world_mut().resource_mut::<NextState<ActiveApp>>().set(ActiveApp(trailhead_shell::AppId("other")));
+        app.update();
+        let target = app.world_mut().spawn_empty().id();
+        escape(&mut app, target);
+        assert!(app.world().resource::<Selection>().0.is_some());
     }
 
     #[test]
