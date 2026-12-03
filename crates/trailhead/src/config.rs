@@ -52,6 +52,19 @@ mod tests {
     }
 
     #[test]
+    fn a_set_that_changes_nothing_leaves_the_backup_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { data_dir: dir.path().join("data"), config_dir: dir.path().join("config") };
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(path(&paths), "url = \"http://a\"\n").unwrap();
+        set(&paths, None, "url", &Setting::Text("http://b".into())).unwrap();
+        let backup = trailhead_server::user_config::backup_path(&path(&paths));
+        assert!(std::fs::read_to_string(&backup).unwrap().contains("http://a"));
+        set(&paths, None, "url", &Setting::Text("http://b".into())).unwrap();
+        assert!(std::fs::read_to_string(&backup).unwrap().contains("http://a"), "the backup is still the file before");
+    }
+
+    #[test]
     fn accepts_a_factory_table_but_not_other_unknown_keys() {
         let cfg: UserConfig = toml::from_str("url = \"http://x\"\n[factory]\nmax_sandboxes = 3\n").unwrap();
         assert_eq!(cfg.factory.unwrap()["max_sandboxes"].as_integer(), Some(3));

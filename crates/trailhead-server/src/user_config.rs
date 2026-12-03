@@ -486,7 +486,12 @@ pub fn set_setting(paths: &Paths, table: Option<&str>, key: &str, setting: &Sett
             target.remove(key);
         }
     }
-    write_atomic(&file, &doc.to_string()).map_err(|e| format!("writing {}: {e}", file.display()))
+    let edited = doc.to_string();
+    if edited == text {
+        // Nothing to change: a write would only replace the backup with a copy of the file.
+        return Ok(());
+    }
+    write_atomic(&file, &edited).map_err(|e| format!("writing {}: {e}", file.display()))
 }
 
 /// Replaces the file at `path` with `text` all at once: a temporary file in the same directory, written and synced,
