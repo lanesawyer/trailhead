@@ -87,6 +87,11 @@ impl MergerState {
         self.listed.lock().unwrap().contains_key(task)
     }
 
+    /// Whether anything is kept of what the host said of a task's verdict.
+    pub(crate) fn carries(&self, task: &TaskKey) -> bool {
+        self.carried.lock().unwrap().contains_key(task)
+    }
+
     /// What the host said of this (reviewed, head) pair, if it was asked.
     fn carried(&self, task: &TaskKey, reviewed: &str, head: &str) -> Option<bool> {
         let kept = self.carried.lock().unwrap();
@@ -137,7 +142,8 @@ impl Factory {
     /// Sends a PR whose CI failed on its current head back for a rework, and does nothing else: no approving, no
     /// merging, no word on the PR. For a task whose review is owed, whether backed off after an infrastructure failure
     /// (TRAIL-263) or due now, where the gates aren't evaluated but a failed CI needn't wait for the review. True only
-    /// when a rework was requested (the caller's `task` is used as it is, not read again, TRAIL-1241); one already asked for on this attempt leaves the owed review to its usual handling.
+    /// when a rework was requested (the caller's `task` is used as it is, not read again, TRAIL-1241); one already
+    /// asked for on this attempt leaves the owed review to its usual handling.
     pub(crate) async fn rework_if_ci_failed(&self, task: &Task) -> Result<bool> {
         let Some(codehost) = &self.codehost else { return Ok(false) };
         let Some(pr) = &task.run.pr else { return Ok(false) };
