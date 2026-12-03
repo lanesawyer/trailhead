@@ -766,7 +766,10 @@ An app carries four kinds of test, and the example app has one of each, plus a l
 
 Both test apps carry the shell's connection without its net thread (`TestConnection`): the `Connection` state
 (`Offline` until a test sets it with `set_connection(&mut app, Connection::Live)`), `ConnectionStatus`, the mirror and
-the outbox. So a test of an app that uses the connection needs no server:
+the outbox. So a test of an app that uses the connection needs no server, and neither does a test of a binary's
+whole shell: one holding Lookout, which can't be built in a shell with no connection, builds in `headless` with no
+`NetConfig` (`clients/trailhead-desktop/src/main.rs`'s test does it). Don't give a test shell `connecting` with a
+`NetConfig` of its own making: that starts the real net thread, which a test of what is held doesn't want.
 
 - `trailhead_shell::fixture` makes whole model values and their JSON from the few fields a test cares about (`task`,
   `task_json`, `project`, `comment`, `claim`, `agent`, `user`, `sync_event`, `at`). Short names stand in for ids

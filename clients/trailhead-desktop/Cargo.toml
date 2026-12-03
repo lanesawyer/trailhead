@@ -18,3 +18,7 @@ path = "src/main.rs"
 [dependencies]
 trailhead-shell.workspace = true
 trailhead-lookout.workspace = true
+
+[dev-dependencies]
+# `testing::headless`, whose test connection stands in for a server.
+trailhead-shell = { workspace = true, features = ["test-support"] }
