@@ -83,7 +83,7 @@ is written `Into<String>` to save room.
 | `text` | `text(content: Into<String>, size: Size) -> impl Scene` | A label at a size from `size`. | `set_text` on its `Text`. |
 | `text_dim` | `text_dim(content: Into<String>, size: Size) -> impl Scene` | A label secondary to what is beside it. | `set_text`. |
 | `text_toned` | `text_toned(content: Into<String>, size: Size, tone: Token) -> impl Scene` | A label in a theme color (a warning line). | `set_text`; insert a new `TextTone` to recolor. |
-| `text_mono` | `text_mono(content: Into<String>, size: Size, tone: Token) -> impl Bundle` | Monospace (Bevy's built-in Fira Mono): log lines, ids, code. A bundle, not a scene: `commands.spawn(text_mono(..))`. | `set_text`; a new `TextTone`. |
+| `text_mono` | `text_mono(content: Into<String>, size: Size, tone: Token) -> impl Scene` | Monospace (Bevy's built-in Fira Mono): log lines, ids, code. | `set_text`; a new `TextTone`. |
 | `button_text` | `button_text(text: Into<String>) -> impl Scene` | A caption inside a hand-built button, in the button's own text color. Feathers' `label` keeps the window's text color on a primary or disabled button; this one follows the button. | `set_text`. |
 | `Size`, `size` | `size::SMALL` .. `size::TITLE`; `Size::px(self) -> f32` | The text scale (section 3). | |
 | `text_truncated` | `text_truncated(content: Into<String>, size: Size) -> impl Scene` | One line cut with an ellipsis to the room its row leaves it, growing to take that room: a list row's title beside its buttons. The row's width must come from outside it, as for `Truncated`. | Set its `Truncated`'s `full`. |

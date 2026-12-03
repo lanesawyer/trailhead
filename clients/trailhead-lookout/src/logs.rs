@@ -446,7 +446,7 @@ fn draw_rows(
         |commands, _, entry| {
             let tone = level_tone(entry.line.level);
             let text = line_text(&entry.line);
-            commands.spawn((Name::new("log line"), LogRow, text_mono(text, size::SECONDARY, tone))).id()
+            commands.spawn_scene(text_mono(text, size::SECONDARY, tone)).insert((Name::new("log line"), LogRow)).id()
         },
         // A line never changes once it has arrived.
         |_, _, _| {},
@@ -611,7 +611,10 @@ mod tests {
 
         fn app() -> App {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins).add_plugins(LogsUiPlugin);
+            app.add_plugins(MinimalPlugins)
+                .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+                .init_asset::<bevy::text::Font>()
+                .add_plugins(LogsUiPlugin);
             app
         }
 

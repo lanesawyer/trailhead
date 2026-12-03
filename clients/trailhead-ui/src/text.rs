@@ -8,7 +8,7 @@
 use bevy::app::PropagateOver;
 use bevy::feathers::display::{label, label_dim};
 use bevy::prelude::*;
-use bevy::text::{FontSource, LineBreak};
+use bevy::text::LineBreak;
 
 use crate::theme::{TextTone, Token};
 use crate::truncate::Truncated;
@@ -95,13 +95,14 @@ pub fn text_truncated(content: impl Into<String>, size: Size) -> impl Scene {
 /// the `default_font` feature), not the system's monospace: finding that needs `system_font_discovery`, which links
 /// fontconfig, and without it the text has no font and lays out 0 tall (TRAIL-1144). The font is set on the text
 /// itself, as the others are.
-pub fn text_mono(content: impl Into<String>, size: Size, tone: Token) -> impl Bundle {
-    (
-        Text::new(content),
-        TextFont { font: FontSource::default(), font_size: FontSize::from(size), ..default() },
-        TextTone(tone),
-        PropagateOver::<TextFont>::default(),
-    )
+pub fn text_mono(content: impl Into<String>, size: Size, tone: Token) -> impl Scene {
+    let content = content.into();
+    bsn! {
+        Text({ content })
+        TextFont { font_size: { FontSize::from(size) } }
+        TextTone({ tone })
+        PropagateOver<TextFont>
+    }
 }
 
 #[cfg(test)]
@@ -127,8 +128,19 @@ mod tests {
 
     #[test]
     fn mono_text_is_in_the_built_in_face_which_needs_no_font_discovery() {
-        let mut world = World::new();
-        let line = world.spawn(text_mono("12:00:00 INFO  ready", size::SECONDARY, crate::token::TEXT)).id();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<bevy::text::Font>();
+        let line = app
+            .world_mut()
+            .commands()
+            .spawn_scene(text_mono("12:00:00 INFO  ready", size::SECONDARY, crate::token::TEXT))
+            .id();
+        app.world_mut().flush();
+        let world = app.world();
         assert_eq!(world.get::<TextFont>(line).unwrap().font, FontSource::default());
+        assert_eq!(world.get::<TextFont>(line).unwrap().font_size, FontSize::from(size::SECONDARY));
+        assert_eq!(world.get::<Text>(line).unwrap().0, "12:00:00 INFO  ready");
     }
 }

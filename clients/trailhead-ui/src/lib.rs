@@ -8,24 +8,28 @@
 //! A widget comes in one of three shapes, by what the caller does with it:
 //! - A scene, `fn x(..) -> impl Scene`, spawned with `spawn_scene` or placed with `@x(..)`: most widgets.
 //! - `fn spawn_x(commands, ..) -> XParts`, when the caller fills or keeps hold of what's inside (an accordion's body, a
-//!   menu's popup, a detail modal's panes). It spawns unparented; put its root where it goes.
+//!   menu's popup, a detail modal's panes). It spawns unparented, and the caller puts its root where it goes with
+//!   `ChildOf`, unless it takes a parent: [`spawn_detail_panes`], [`spawn_settings_tabs`] and [`spawn_header_button`]
+//!   spawn under the entity they are given.
 //! - A `Node` or bundle, when the caller extends it: a node to finish (`..beside_sidebar()`), or components to spawn
 //!   beside its own marker ([`scroll_body`]).
 //!
 //! Which widget for what:
 //! - A button with words (and maybe an icon): [`button`]. Icon only, with a hint: [`tool_button`]. How much it
 //!   stands out: [`ButtonKind`].
+//! - Two to four short options side by side as one control: [`button_group`], its choice in [`ButtonGroup`]; observe
+//!   [`Picked`].
 //! - A button that opens a menu: [`spawn_icon_menu`], then fill its popup with [`menu_item`]s; [`close_menu_holding`] when
 //!   something else in it is done.
 //! - A small chip with an icon and a word: [`badge`], changed in place with [`BadgeEdit`].
 //! - A text input, one line or several: [`text_input`], inside a [`field`]. Enter in a one-line one triggers
-//!   [`TextEntered`].
+//!   [`TextEntered`]; what it holds when it appears is an [`InitialText`].
 //! - A text edited where it is read (a title, a description): [`inline_text`]; a sidebar label and choice:
 //!   [`inline_field`]. Observe [`InlineEdited`] / [`InlineChosen`]; the caller answers `confirm` or `fail`.
 //! - A choice from a fixed set: [`select`], and observe [`Picked`]. A list floating under a field without moving what
 //!   comes after (a search's suggestions): [`dropdown_list`], of [`dropdown_item`]s.
-//! - Text: [`text`], [`text_dim`], [`text_toned`] at a [`size`]; one line cut to fit its row: [`text_truncated`]. A
-//!   button's caption: [`button_text`].
+//! - Text: [`text`], [`text_dim`], [`text_toned`] at a [`size`]; monospace (log lines, ids, code): [`text_mono`]; one
+//!   line cut to fit its row: [`text_truncated`]. A button's caption: [`button_text`].
 //! - An icon in text: [`icon_text`]; as a button's caption: [`button_icon`].
 //! - A panel over the content: [`panel`], with a [`layer`]. Inside it: [`section`], [`row`], [`field`].
 //! - A panel's or modal's title row with its close X: [`panel_header`]; whoever owns the panel answers the close.
@@ -43,6 +47,8 @@
 //! - Colors: a meaning from [`token`], on a node as a [`BackgroundTone`], [`BorderTone`] or [`TextTone`]. A surface (a
 //!   panel, a card, a hint): a [`Surface`]. An app builds on [`Theme::new`]: [`Theme::alias`] a token of its own to a
 //!   meaning, [`Theme::paint`] only colors that encode data, and adds [`ThemePlugin`] with it beside [`UiPlugin`].
+//!   Light, dark or the desktop's: the [`Appearance`] resource, by its [`ThemeChoice`]. A color for what no tone
+//!   component reaches (a 3D scene's materials): [`ThemeColors`].
 //! - An area that scrolls both ways (Shift + wheel goes sideways): [`ScrollBoth`]; one that scrolls down only,
 //!   inside it: [`ScrollDown`].
 //! - A scrollbar for a scrolling area: [`scrollbar`], vertical or horizontal; it hides when the area fits.
@@ -66,7 +72,8 @@
 //!   [`matches_search`]. A text field straight on a pane or menu goes in a [`field_well`] to be seen.
 //! - A detail modal's body, a main column beside a sidebar of facts: [`spawn_detail_panes`], in a modal
 //!   [`extent::DETAIL_WIDTH`] wide.
-//! - A button that opens a URL in the browser: [`link_button`], or icon-only [`link_tool_button`].
+//! - A button that opens a URL in the browser: [`link_button`], or icon-only [`link_tool_button`]; the URL is its
+//!   [`ExternalLink`], and [`open_link`] opens one from anywhere else.
 //! - A line saying how something went, with an icon for its [`Tone`]: [`notice`], then write a [`Notice`] onto it;
 //!   an empty message hides it. One that says something from the start: [`notice_with`].
 //! - Placeholder bars where content is on its way: [`skeleton`].
