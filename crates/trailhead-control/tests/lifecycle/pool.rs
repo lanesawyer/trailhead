@@ -784,7 +784,7 @@ async fn a_parked_tasks_stale_stack_sandbox_that_wont_be_destroyed_is_broken_and
     let ran = r.factory.tick().await.unwrap();
     assert_eq!(ran.len(), 1);
     assert_eq!(ran[0].0.key, holder);
-    let held = r.tracker.task(&holder).run.host.clone().expect("parked on a sandbox");
+    let held = r.tracker.task(&holder).run.host.expect("parked on a sandbox");
     assert_ne!(held, "trailhead-w1");
     let other = r.tracker.add_task("TRAIL", "Other", "");
     r.harness.push(Role::Worker, Script::new(changes()));
