@@ -27,6 +27,8 @@ pub mod orbit;
 pub mod place;
 pub mod projects;
 pub mod range;
+pub mod scenery;
+mod sky;
 pub mod terrain;
 
 use bevy::camera::{RenderTarget, Viewport};
@@ -125,6 +127,7 @@ impl Plugin for PeakUiPlugin {
                 (
                     (fit_camera, projects::pick, basecamp::pick_camps, frame_camera, turn_camera, paint_scene).chain(),
                     (climb::sync_peaks, basecamp::sync_camps, hikers::sync_hikers, hikers::walk_hikers).chain(),
+                    (sky::sync_woods, sky::sync_clouds, sky::drift_clouds, sky::place_sky).chain(),
                     projects::sync_filter,
                     (labels::sync_labels, labels::write_words, labels::place_labels).chain(),
                 )
@@ -207,7 +210,9 @@ fn spawn_scene(
     for mut camera in &mut ui_camera {
         ui_clear = std::mem::replace(&mut camera.clear_color, ClearColorConfig::None);
     }
-    commands.insert_resource(Scene3d { paints, look, ui_clear, dragged: false });
+    let scene = Scene3d { paints, look, ui_clear, dragged: false };
+    sky::spawn_sky(&mut commands, &mut meshes, &scene);
+    commands.insert_resource(scene);
 }
 
 fn despawn_scene(

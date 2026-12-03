@@ -6,6 +6,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
 
 use super::range::RangePeak;
+use super::scenery::{Tree, puffs};
 use super::terrain::{Band, Facets};
 
 /// Triangles gathered for one mesh.
@@ -213,6 +214,55 @@ pub fn logs() -> Mesh {
     let mut solid = Solid::default();
     for i in 0..4 {
         solid.cuboid(Vec3::new(-0.06, 0.0, -0.38), Vec3::new(0.06, 0.1, 0.38), i as f32 * 0.8);
+    }
+    solid.mesh()
+}
+
+/// The woods: every pine's two tiers of foliage in one mesh, and every trunk in another, so the whole forest is two
+/// draws.
+pub fn forest(trees: &[Tree]) -> (Mesh, Mesh) {
+    let (mut foliage, mut trunks) = (Solid::default(), Solid::default());
+    for t in trees {
+        let k = t.size;
+        foliage.cone(t.at + Vec3::Y * 0.3 * k, 0.62 * k, 1.0 * k, 6, t.turn);
+        foliage.cone(t.at + Vec3::Y * 0.82 * k, 0.44 * k, 0.85 * k, 6, t.turn + 0.5);
+        let half = 0.07 * k;
+        trunks.cuboid(t.at - Vec3::new(half, 0.0, half), t.at + Vec3::new(half, 0.36 * k, half), t.turn);
+    }
+    (foliage.mesh(), trunks.mesh())
+}
+
+/// A cloud of the shape `shape`: its puffs, each a flattened gem, around the origin.
+pub fn cloud(shape: u32) -> Mesh {
+    let mut solid = Solid::default();
+    for (i, (middle, size)) in puffs(shape).into_iter().enumerate() {
+        solid.gem(middle, size, size * 0.62, size * 0.3, 7, i as f32 * 0.7);
+    }
+    solid.mesh()
+}
+
+/// The sun or the moon: a round face of eighteen sides, a unit across, toward +z and seen from either side.
+pub fn orb() -> Mesh {
+    let mut solid = Solid::default();
+    let sides = 18;
+    let rim = |i: u32| {
+        let a = i as f32 * std::f32::consts::TAU / sides as f32;
+        Vec3::new(a.cos(), a.sin(), 0.0)
+    };
+    for i in 0..sides {
+        let (a, b) = (rim(i), rim(i + 1));
+        solid.triangle([Vec3::ZERO, a, b]);
+        solid.triangle([Vec3::ZERO, b, a]);
+    }
+    solid.mesh()
+}
+
+/// The stars, each a tiny gem at its point on a dome a unit round.
+pub fn stars(points: &[Vec3]) -> Mesh {
+    let mut solid = Solid::default();
+    for (i, p) in points.iter().enumerate() {
+        let size = 0.004 + 0.004 * ((i * 7919) % 13) as f32 / 13.0;
+        solid.gem(*p, size, size, size, 4, i as f32);
     }
     solid.mesh()
 }

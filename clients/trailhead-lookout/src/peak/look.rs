@@ -23,6 +23,8 @@ const FLAG_GLOW: f32 = 0.35;
 const FLARE_GLOW: f32 = 1.0;
 const LANTERN_GLOW: f32 = 0.7;
 const FIRE_GLOW: f32 = 1.4;
+/// How much a cloud glows in its own color, so its shaded side is still a cloud's.
+const CLOUD_GLOW: f32 = 0.25;
 
 /// The materials and shapes the scene draws with.
 pub(super) struct Look {
@@ -36,6 +38,11 @@ pub(super) struct Look {
     pub flare: Handle<StandardMaterial>,
     pub beacon: Handle<StandardMaterial>,
     pub fire: Handle<StandardMaterial>,
+    pub pine: Handle<StandardMaterial>,
+    pub trunk: Handle<StandardMaterial>,
+    pub cloud: Handle<StandardMaterial>,
+    pub orb: Handle<StandardMaterial>,
+    pub star: Handle<StandardMaterial>,
     tents: [Handle<StandardMaterial>; 5],
     pub hiker_mesh: Handle<Mesh>,
     pub flare_mesh: Handle<Mesh>,
@@ -68,6 +75,11 @@ impl Look {
             flare: make(token::STATUS_WARN, FLARE_GLOW, true),
             beacon: make(token::FILL_ACCENT, FLARE_GLOW, true),
             fire: make(token::PEAK_FIRE, FIRE_GLOW, true),
+            pine: make(token::PEAK_PINE, 0.0, false),
+            trunk: make(token::PEAK_TRUNK, 0.0, false),
+            cloud: make(token::PEAK_CLOUD, CLOUD_GLOW, false),
+            orb: make(token::PEAK_ORB, 1.0, true),
+            star: make(token::PEAK_STAR, 1.0, true),
             tents: [
                 make(token::PEAK_TENT, 0.0, false),
                 make(token::PEAK_TENT_LIT, LANTERN_GLOW, false),
@@ -85,6 +97,12 @@ impl Look {
             fire_mesh: meshes.add(mesh::flame()),
             logs_mesh: meshes.add(mesh::logs()),
         };
+        // The sun, moon and stars are far beyond the haze, which would hide them in the sky's color.
+        for far in [&look.orb, &look.star] {
+            if let Some(mut material) = materials.get_mut(far) {
+                material.fog_enabled = false;
+            }
+        }
         (look, paints)
     }
 

@@ -20,7 +20,7 @@ const LOOK_HEIGHT: f32 = 0.32;
 /// How far in front of the summits the camera looks, so the valley in front, where the camps are, is in view.
 const LOOK_FORWARD: f32 = 0.55;
 /// The least the camera stands back, and how much of the range's width it stands back to take it all in.
-const NEAREST_FRAME: f32 = 27.0;
+const NEAREST_FRAME: f32 = 38.0;
 const FRAME_PER_WIDTH: f32 = 0.84;
 
 /// A seed for the project `key`: FNV-1a over its bytes, so it is the same on every machine and every run.
@@ -209,7 +209,7 @@ mod tests {
         let one = Range::new(&keys(&["A"])).frame();
         let five = Range::new(&keys(&["A", "B", "C", "D", "E"])).frame();
         assert_eq!(one.distance, NEAREST_FRAME);
-        assert!(five.distance > one.distance * 2.0);
+        assert!(five.distance > one.distance * 1.5);
         assert_eq!(Range::default().width(), 0.0);
     }
 

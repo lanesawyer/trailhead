@@ -79,6 +79,12 @@ pub mod token {
     pub const PEAK_TENT_LIT: Token = Token::new("lookout.peak.tent.lit");
     pub const PEAK_FROST: Token = Token::new("lookout.peak.frost");
     pub const PEAK_FIRE: Token = Token::new("lookout.peak.fire");
+    /// The scenery: the pines' foliage and trunks, the clouds, the moon by night and the sun by day, and the stars.
+    pub const PEAK_PINE: Token = Token::new("lookout.peak.pine");
+    pub const PEAK_TRUNK: Token = Token::new("lookout.peak.trunk");
+    pub const PEAK_CLOUD: Token = Token::new("lookout.peak.cloud");
+    pub const PEAK_ORB: Token = Token::new("lookout.peak.orb");
+    pub const PEAK_STAR: Token = Token::new("lookout.peak.star");
 }
 
 /// The background token of a status column.
@@ -231,6 +237,13 @@ pub fn paint(theme: &mut Theme) {
     theme.paint_both(&token::PEAK_TENT_LIT, Color::oklch(0.84, 0.13, 78.0), Color::oklch(0.80, 0.15, 70.0));
     theme.paint_both(&token::PEAK_FROST, Color::oklch(0.88, 0.05, 220.0), Color::oklch(0.90, 0.045, 225.0));
     theme.paint_both(&token::PEAK_FIRE, Color::oklch(0.78, 0.17, 55.0), Color::oklch(0.74, 0.18, 50.0));
+    // Pines darker than the grass they stand in; clouds silver by moonlight and white by day; a pale moon, a warm
+    // sun; stars only by night.
+    theme.paint_both(&token::PEAK_PINE, Color::oklch(0.33, 0.07, 160.0), Color::oklch(0.48, 0.11, 150.0));
+    theme.paint_both(&token::PEAK_TRUNK, Color::oklch(0.36, 0.05, 50.0), Color::oklch(0.45, 0.07, 50.0));
+    theme.paint_both(&token::PEAK_CLOUD, Color::oklch(0.62, 0.025, 260.0), Color::oklch(0.985, 0.005, 240.0));
+    theme.paint_both(&token::PEAK_ORB, Color::oklch(0.93, 0.03, 95.0), Color::oklch(0.93, 0.13, 95.0));
+    theme.paint_both(&token::PEAK_STAR, Color::oklch(0.95, 0.02, 250.0), Color::oklch(0.96, 0.02, 250.0));
 }
 
 #[cfg(test)]
