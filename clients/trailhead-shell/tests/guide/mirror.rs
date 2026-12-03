@@ -24,8 +24,8 @@ impl ShellApp for Reader {
 }
 
 // region: rows
-use trailhead_model::{Project, Task};
 use trailhead_shell::mirror::{Mirrored, rows};
+use trailhead_shell::model::{Project, Task};
 
 /// What the app last read from the mirror.
 #[derive(Resource, Default)]

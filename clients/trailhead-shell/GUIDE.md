@@ -312,9 +312,9 @@ so the first frame is drawn at it. An app neither reads nor writes it: to change
 The connection belongs to the shell. The binary tells the shell how to connect (`Shell::connecting`,
 `signing_in_with`); the shell runs the net thread, the sync and the mirror, the outbox of commands and the connect
 panel, and every app shares them. Without `connecting` a shell has no connection, and the resources and state below do
-not exist: an app that reads them cannot be built in such a shell. An app's crate depends on `trailhead-model` (the
-records' types) and, to write, `trailhead-client` with its `http` feature (the API's calls), both from the same pinned
-`trailhead` repo.
+not exist: an app that reads them cannot be built in such a shell. The records' types (`trailhead-model`) and the
+API's calls and client (`trailhead-client`) come from the shell, as `trailhead_shell::model` and
+`trailhead_shell::client`, so they are always the ones the shell was built with: an app depends on neither itself.
 
 ### The `Connection` state
 
@@ -335,14 +335,14 @@ The other resources: `Api(ApiAccess { base, token, user, user_id })` once signed
 ### Reading the mirrored tasks and projects
 
 The shell keeps a mirror of the task engine's records as entities (`trailhead_shell::mirror`). Each holds its record
-as its `trailhead-model` type in a `Mirrored<T>` component (`Task`, `Project`, `Comment`, `Claim`, `Agent`, `User`,
+as its `trailhead_shell::model` type in a `Mirrored<T>` component (`Task`, `Project`, `Comment`, `Claim`, `Agent`, `User`,
 `Dependency`, `Attachment`, a picture's metadata, and `Notification`), with its `TrailheadId` and its `Rev`. The sync is the only thing that changes them: a snapshot replaces
 the lot, and an event replaces one entity only if it is newer. An app never writes to them.
 
 <!-- shown: tests/guide/mirror.rs#rows -->
 ```rust
-use trailhead_model::{Project, Task};
 use trailhead_shell::mirror::{Mirrored, rows};
+use trailhead_shell::model::{Project, Task};
 
 /// What the app last read from the mirror.
 #[derive(Resource, Default)]
@@ -371,15 +371,15 @@ it when not `Live`.
 
 What the mirror does not hold (a task's every comment, a search) an app reads with a `trailhead_shell::net::Fetch`,
 which runs on the net thread on its own task. `Fetch::new(read)` takes a closure that is given the API client
-(`trailhead_client::http::Client`) while the link is `Live` and `None` otherwise, and returns a future of the app's own
+(`trailhead_shell::client::http::Client`) while the link is `Live` and `None` otherwise, and returns a future of the app's own
 `Message`. The answer is written into the world as that message. A read has no retry or idempotency key of its own, so
 tag the message (with a sequence number) to tell a current answer from a stale one. Modelled on
 `clients/trailhead-lookout/src/detail.rs`:
 
 <!-- shown: tests/guide/fetch.rs#fetch -->
 ```rust
-use trailhead_model::{TaskDetail, TaskKey};
 use trailhead_shell::connection::{Connection, SendNet};
+use trailhead_shell::model::{TaskDetail, TaskKey};
 use trailhead_shell::net::{Fetch, NetCommand};
 
 #[derive(Message, Debug, Clone)]
@@ -448,7 +448,7 @@ Every write is a command: one REST request, with `If-Match` and an `Idempotency-
 (`trailhead_shell::commands`).
 
 - **Send** a `Submit { source: Entity, request: Request }` message. `source` is the control the answer goes back to
-  (the button, the inline field). `Request::new(call, if_match)` takes a `trailhead_client::http::Call` (the endpoint
+  (the button, the inline field). `Request::new(call, if_match)` takes a `trailhead_shell::client::http::Call` (the endpoint
   and its typed body, such as `Call::UpdateTask { key, update }`) and the version the control saw, and makes a fresh
   idempotency key that every retry of this command carries.
 - **Check** what a test sent with `request.method()`, the shell's `trailhead_shell::commands::Method` (`Get`, `Post`,
@@ -471,9 +471,9 @@ Modelled on `clients/trailhead-lookout/src/inspector/edit.rs` and `author.rs`:
 
 <!-- shown: tests/guide/title.rs#submit -->
 ```rust
-use trailhead_client::http::{Call, TaskUpdate};
-use trailhead_model::TaskKey;
+use trailhead_shell::client::http::{Call, TaskUpdate};
 use trailhead_shell::commands::{CommandDone, Outcome, Request, Submit};
+use trailhead_shell::model::TaskKey;
 use trailhead_ui::{InlineEdited, InlineText};
 
 /// On an `inline_text` showing a task's title: the task, the version shown, and the title before the edit in flight.
@@ -890,10 +890,11 @@ parts below.
 - **`Cargo.toml`.** Depends on `bevy` 0.20 with only the features it uses (`std`, `bevy_state`, `bevy_ui_widgets`,
   `bevy_scene`), on `trailhead-shell` and on `trailhead-ui`, and on `serde` and `uuid` for its notes' records; for
   tests, `trailhead-shell` with `test-support`, `test-server` (the live test of the notes) and `shots`, `tempfile`,
-  `tokio` and `serde_json`.
+  `tokio` and `serde_json`. Not `trailhead-model` or `trailhead-client`: an app that reads the mirror or writes takes
+  them from the shell (`trailhead_shell::model`, `trailhead_shell::client`), so they can't be at another revision
+  than the shell's. No feathers, and nothing that reaches the file system, the network or other processes.
 - **`collections.toml`.** The app's collections in the app data store: `notes`, each with a `text`. In an apps repo it
-  is `apps/<id>/collections.toml`, which the server registers itself; this one is registered by the app's tests. An app that reads the mirror adds `trailhead-model`; one that writes adds `trailhead-client` with
-  `http`. No feathers, and nothing that reaches the file system, the network or other processes.
+  is `apps/<id>/collections.toml`, which the server registers itself; this one is registered by the app's tests.
 - **`src/lib.rs`**, in order:
   - The id, `EXAMPLE: AppId = AppId("example")`, and the `LocalStore` key `PRESSES`.
   - `Example`, the type given to the shell.

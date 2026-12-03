@@ -83,6 +83,13 @@ mod update_panel;
 pub mod view;
 mod window;
 
+/// The API's calls and its typed client (`trailhead-client`, with `http`): the `Call` in a command's `Request`, and
+/// the client a [`net::Fetch`] is given. Re-exported so an app takes it from the shell, at the shell's revision.
+pub use trailhead_client as client;
+/// The records' types (`trailhead-model`): what the mirror holds (`Task`, `Project`, ..) and the keys a call names.
+/// Re-exported so an app takes it from the shell, at the shell's revision.
+pub use trailhead_model as model;
+
 pub use notifications_panel::{
     BellCount, CardPart, EmptyLine, FilterPick, MarkAllRead, MarkOne, NotificationCard, NotificationFilter,
     NotificationList, NotificationsPanel, OpenNotifications, PanelNotice, ShowOlderButton,

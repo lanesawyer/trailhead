@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 bevy = { version = "0.20", default-features = false, features = ["std", "bevy_state", "bevy_ui_widgets", "bevy_scene"] }
+# The contract, and through it the records' types and the API's calls (`trailhead_shell::model`, `::client`): an app
+# depends on no `trailhead-model` or `trailhead-client` of its own.
 trailhead-shell.workspace = true
 trailhead-ui.workspace = true
 # A note's data is read from its record with serde, and a record is named by its id.

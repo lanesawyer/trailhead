@@ -22,9 +22,9 @@ impl ShellApp for Titles {
 }
 
 // region: submit
-use trailhead_client::http::{Call, TaskUpdate};
-use trailhead_model::TaskKey;
+use trailhead_shell::client::http::{Call, TaskUpdate};
 use trailhead_shell::commands::{CommandDone, Outcome, Request, Submit};
+use trailhead_shell::model::TaskKey;
 use trailhead_ui::{InlineEdited, InlineText};
 
 /// On an `inline_text` showing a task's title: the task, the version shown, and the title before the edit in flight.

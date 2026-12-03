@@ -1,7 +1,7 @@
 //! An app that reads what the mirror doesn't hold, a task's detail, with a `Fetch` of its own.
 
 use bevy::prelude::*;
-use trailhead_client::http::NewTask;
+use trailhead_shell::client::http::NewTask;
 use trailhead_shell::testing::server::{Server, live};
 use trailhead_shell::testing::until;
 use trailhead_shell::{Manifest, ShellApp, ShellPlugin};
@@ -28,8 +28,8 @@ impl ShellApp for Detail {
 struct ShowDetail(String);
 
 // region: fetch
-use trailhead_model::{TaskDetail, TaskKey};
 use trailhead_shell::connection::{Connection, SendNet};
+use trailhead_shell::model::{TaskDetail, TaskKey};
 use trailhead_shell::net::{Fetch, NetCommand};
 
 #[derive(Message, Debug, Clone)]
