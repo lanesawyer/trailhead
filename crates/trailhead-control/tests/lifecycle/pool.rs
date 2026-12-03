@@ -200,7 +200,7 @@ async fn reconcile_until_abandoned(r: &Rig) {
             return;
         }
         assert!(done.released.is_empty());
-        tokio::time::advance(std::time::Duration::from_secs(5 * 60)).await;
+        tokio::time::advance(Duration::from_secs(5 * 60)).await;
     }
     panic!("never gave up on trailhead-w1");
 }
@@ -230,7 +230,7 @@ async fn a_pooled_sandbox_that_wont_release_is_abandoned_and_replaced() {
 
     // Once the compute host lets it, the broken one is destroyed.
     r.compute.heal("trailhead-w1");
-    tokio::time::advance(std::time::Duration::from_secs(5 * 60)).await;
+    tokio::time::advance(Duration::from_secs(5 * 60)).await;
     let done = r.factory.reconcile().await.unwrap();
     assert_eq!(done.destroyed, ["trailhead-w1"]);
     assert!(r.compute.get("trailhead-w1").is_none());
@@ -258,7 +258,7 @@ async fn a_sandbox_that_recovers_is_released_as_usual() {
     wedged_pool(&r, &["set_egress"]).await;
     assert!(r.factory.reconcile().await.unwrap().released.is_empty());
     r.compute.heal("trailhead-w1");
-    tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    tokio::time::advance(Duration::from_secs(60)).await;
     let done = r.factory.reconcile().await.unwrap();
     assert_eq!(done.released, ["trailhead-w1"]);
     assert!(done.abandoned.is_empty());
@@ -269,7 +269,7 @@ async fn trouble_w1(r: &Rig) {
     wedged_pool(r, &["set_egress"]).await;
     for _ in 0..2 {
         assert!(r.factory.reconcile().await.unwrap().released.is_empty());
-        tokio::time::advance(std::time::Duration::from_secs(5 * 60)).await;
+        tokio::time::advance(Duration::from_secs(5 * 60)).await;
     }
 }
 
@@ -363,7 +363,7 @@ async fn two_runs_starting_together_never_take_the_same_idle_sandbox() {
     assert_eq!(r.tracker.task(&a).status, Status::InReview);
     assert_eq!(r.tracker.task(&b).status, Status::InReview);
 
-    let hosts = [r.tracker.task(&a).run.host.clone().unwrap(), r.tracker.task(&b).run.host.clone().unwrap()];
+    let hosts = [r.tracker.task(&a).run.host.unwrap(), r.tracker.task(&b).run.host.unwrap()];
     assert_ne!(hosts[0], hosts[1], "each run gets its own sandbox");
     let mut names: Vec<_> = r.compute.sandboxes().into_iter().map(|s| s.name).filter(|n| n.contains("-w")).collect();
     names.sort();
