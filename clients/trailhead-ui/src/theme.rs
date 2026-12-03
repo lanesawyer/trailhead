@@ -373,7 +373,8 @@ impl Theme {
     }
 
     /// The same theme for a light desktop: the near-neutrals turned over, the colors that mean something darkened,
-    /// the accent and the text on unmoving surfaces ([`STAYS_PUT`]) left alone. A first cut to look at and adjust,
+    /// the accent and the text on surfaces that don't turn over (a button's and a slider's labels) left alone. A first
+    /// cut to look at and adjust,
     /// not a designed palette.
     pub fn light(&self) -> Self {
         let mut theme = self.clone();

@@ -9,11 +9,11 @@
 
 /// The scale every space is drawn from: multiples of four, but the smallest, which lines up with feathers. Larger
 /// steps join when a space needs one.
-pub mod step {
-    pub const XXS: f32 = 2.0;
-    pub const XS: f32 = 4.0;
-    pub const S: f32 = 8.0;
-    pub const M: f32 = 12.0;
+pub(crate) mod step {
+    pub(crate) const XXS: f32 = 2.0;
+    pub(crate) const XS: f32 = 4.0;
+    pub(crate) const S: f32 = 8.0;
+    pub(crate) const M: f32 = 12.0;
 }
 
 /// What a space is for.

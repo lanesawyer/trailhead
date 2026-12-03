@@ -30,7 +30,7 @@ pub struct HintBounds;
 pub(crate) struct HintPopup;
 
 /// Shows a hint over anything with a [`Hint`].
-pub struct HintPlugin;
+pub(crate) struct HintPlugin;
 
 impl Plugin for HintPlugin {
     fn build(&self, app: &mut App) {

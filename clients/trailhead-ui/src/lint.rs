@@ -31,7 +31,7 @@ pub struct Line<'a> {
     pub path: &'a str,
     /// The line's code, without a trailing comment.
     pub code: &'a str,
-    /// Whether the line is in one of the file's test modules: see [`test_lines`].
+    /// Whether the line is in one of the file's `#[cfg(test)] mod name { .. }` blocks.
     pub in_tests: bool,
 }
 
@@ -240,7 +240,7 @@ pub fn check(crate_root: impl AsRef<Path>, dirs: &[&str], rules: &[Rule], allowe
 /// For each line of `source`, whether it is in a test module: from a `#[cfg(test)]` on a `mod name {` to the brace that
 /// closes it. A `#[cfg(test)]` on anything else (an import, one function, a `mod name;`) hides nothing, so the code
 /// after it is still checked. Goes by indentation, so it wants `rustfmt`'s layout.
-pub fn test_lines(source: &str) -> Vec<bool> {
+pub(crate) fn test_lines(source: &str) -> Vec<bool> {
     let lines: Vec<&str> = source.lines().collect();
     let mut tests = vec![false; lines.len()];
     let mut at = 0;
@@ -266,7 +266,7 @@ pub fn test_lines(source: &str) -> Vec<bool> {
 
 /// The `.rs` and `.toml` files under `dirs` (folders or single files, relative to `crate_root`), sorted: the one walk
 /// every source check shares.
-pub fn sources(crate_root: impl AsRef<Path>, dirs: &[&str]) -> Vec<PathBuf> {
+pub(crate) fn sources(crate_root: impl AsRef<Path>, dirs: &[&str]) -> Vec<PathBuf> {
     let crate_root = crate_root.as_ref();
     let mut files = Vec::new();
     let mut folders = Vec::new();

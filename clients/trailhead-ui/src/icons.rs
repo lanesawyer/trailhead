@@ -17,7 +17,7 @@ use crate::text::size;
 const FONT: &str = "embedded://trailhead_ui/assets/lucide.ttf";
 
 /// Embeds the icon font, at the path [`icon_text`] loads it from.
-pub struct IconsPlugin;
+pub(crate) struct IconsPlugin;
 
 impl Plugin for IconsPlugin {
     fn build(&self, app: &mut App) {
