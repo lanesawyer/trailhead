@@ -100,17 +100,15 @@ fn order_rows(
 
 #[cfg(test)]
 mod tests {
+    use trailhead_ui::test_support::{headless, settle};
+
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, ReorderExample));
-        app.update();
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(ReorderExample);
+        settle(&mut app);
         app
     }
 
@@ -125,7 +123,7 @@ mod tests {
 
     #[test]
     fn a_move_changes_the_order_and_the_rows_follow_it() {
-        let mut app = headless();
+        let mut app = headless_example();
         let (list, before) = rows(&mut app);
         assert_eq!(before, ["Apples", "Pears", "Plums", "Quinces"]);
 

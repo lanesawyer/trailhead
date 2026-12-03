@@ -115,23 +115,16 @@ fn on_add(
 
 #[cfg(test)]
 mod tests {
-    use bevy::input::ButtonState;
-    use bevy::input::keyboard::{Key, KeyboardInput};
-    use bevy::input_focus::FocusedInput;
+    use bevy::input::keyboard::Key;
+    use trailhead_ui::test_support::{headless, press_key, settle};
 
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, AddFieldExample));
-        for _ in 0..3 {
-            app.update();
-        }
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(AddFieldExample);
+        settle(&mut app);
         app
     }
 
@@ -146,23 +139,13 @@ mod tests {
     /// Presses Enter with `target` focused.
     fn press_enter(app: &mut App, target: Entity) {
         let world = app.world_mut();
-        let window = world.spawn(Window::default()).id();
-        let state = ButtonState::Pressed;
-        let input = KeyboardInput {
-            key_code: KeyCode::Enter,
-            logical_key: Key::Enter,
-            state,
-            text: None,
-            repeat: false,
-            window,
-        };
-        world.trigger(FocusedInput::new(target, input, window));
+        press_key(world, target, KeyCode::Enter, Key::Enter);
         world.flush();
     }
 
     #[test]
     fn enter_in_the_field_and_the_button_both_add() {
-        let mut app = headless();
+        let mut app = headless_example();
         let field = type_in(&mut app, "Milk");
         press_enter(&mut app, field);
         assert_eq!(app.world().resource::<Items>().0, ["Milk"]);

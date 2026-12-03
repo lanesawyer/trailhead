@@ -123,24 +123,16 @@ fn sync_rows(
 
 #[cfg(test)]
 mod tests {
+    use trailhead_ui::test_support::{headless, settle};
+
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, TodoExample));
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(TodoExample);
         settle(&mut app);
         app
-    }
-
-    fn settle(app: &mut App) {
-        for _ in 0..3 {
-            app.update();
-        }
     }
 
     /// Each check's key, entity and whether it is checked, by key.
@@ -157,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_press_completes_the_todo_and_its_check_follows_in_place() {
-        let mut app = headless();
+        let mut app = headless_example();
         let before = checks(&mut app);
         assert_eq!(
             before.iter().map(|(k, _, c)| (k.as_str(), *c)).collect::<Vec<_>>(),

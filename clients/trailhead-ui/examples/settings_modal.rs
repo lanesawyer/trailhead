@@ -174,26 +174,17 @@ fn on_toggle(change: On<ValueChange<bool>>, toggles: Query<&ProjectToggle>, mut 
 
 #[cfg(test)]
 mod tests {
+    use trailhead_ui::test_support::{headless, settle};
     use trailhead_ui::{ModalRoot, SettingWords};
 
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, SettingsExample));
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(SettingsExample);
         settle(&mut app);
         app
-    }
-
-    fn settle(app: &mut App) {
-        for _ in 0..4 {
-            app.update();
-        }
     }
 
     fn press<M: Component>(app: &mut App) {
@@ -216,7 +207,7 @@ mod tests {
 
     #[test]
     fn the_gear_opens_the_settings_and_the_toggles_follow_the_projects() {
-        let mut app = headless();
+        let mut app = headless_example();
         press::<SettingsButton>(&mut app);
         let (labels, toggles) = shown(&mut app);
         assert_eq!(labels, ["Home", "Sort by", "Work"]);
@@ -244,7 +235,7 @@ mod tests {
 
     #[test]
     fn the_gear_opens_one_modal_and_a_reopened_one_is_filled_again() {
-        let mut app = headless();
+        let mut app = headless_example();
         press::<SettingsButton>(&mut app);
         press::<SettingsButton>(&mut app);
         let world = app.world_mut();

@@ -561,10 +561,33 @@ window simply redraws larger or smaller.
 
 ### Test helpers
 
-`trailhead_ui::test_support`, behind the kit's `test-support` feature (turn it on in `[dev-dependencies]`):
-`press_key(world: &mut World, target: Entity, key_code: KeyCode, logical_key: Key)` triggers a key press on `target`
-as if it had focus, without running a frame; `press_escape(world, target)` presses Escape. `settle(app: &mut App)` applies
-what was queued and runs three frames, enough for a scene spawned through commands to land and be answered.
+`trailhead_ui::test_support`, behind the kit's `test-support` feature: an app turns it on by naming the kit again in
+`[dev-dependencies]` with `features = ["test-support"]`, as the kit does for its own examples.
+
+| Item | Signature | What it is for |
+| --- | --- | --- |
+| `headless` | `headless(theme: Theme) -> App` | An app standing in for `DefaultPlugins`, `ThemePlugin` and `UiPlugin` with no window or GPU: `MinimalPlugins`, states, input and focus, assets, scenes, fonts and images, Bevy's UI widgets but its text input (a test sets a field's `EditableText` itself), `theme` worn dark without feathers' plugins (which need a renderer; set `Appearance::choice` to wear it light), and `UiPlugin`. Add the app's own logic and drawing plugins to it, then `settle`. |
+| `settle` | `settle(app: &mut App)` | Applies what was queued and runs three frames, enough for a scene spawned through commands to land and be answered. |
+| `press_key` | `press_key(world: &mut World, target: Entity, key_code: KeyCode, logical_key: Key)` | Triggers a key press on `target` as if it had focus, without running a frame. |
+| `press_escape` | `press_escape(world: &mut World, target: Entity)` | Presses Escape on `target`. |
+
+Each example's tests start from it:
+
+<!-- shown: examples/button.rs#test-app -->
+```rust
+/// The example under the kit's headless test app, settled.
+fn headless_example() -> App {
+    let mut app = headless(Theme::new());
+    app.add_plugins(ButtonExample);
+    settle(&mut app);
+    app
+}
+```
+
+Without the helper, an app under `MinimalPlugins` adds what `DefaultPlugins` would have brought before the kit's
+plugins: `AssetPlugin` (the icon font is an embedded asset), `ScenePlugin` and the `Font` and `Image` assets for the
+kit's scenes, and `StatesPlugin` and `InputFocusPlugin` where its own code needs them. `UiPlugin` registers the
+`RequestRedraw` message its motion writes itself (TRAIL-1737).
 
 ### Near-synonyms: which to use when
 
@@ -916,8 +939,8 @@ When layout or input misbehaves, measure rather than guess: log `ComputedNode` `
 
 Each recipe is a small example in `examples/`, built only from the kit's public API, that opens a window with
 `cargo run -p trailhead-ui --example <name>`; each is lifted from or closely modelled on real code, which is named.
-Each example's tests build it headless, under `MinimalPlugins` with no window or GPU, so `cargo test -p trailhead-ui`
-proves it runs, not only that it compiles. They import from `trailhead_ui` and `bevy::prelude::*` (which brings
+Each example's tests build it headless, in `test_support::headless` with no window or GPU (section 2, "Test
+helpers"), so `cargo test -p trailhead-ui` proves it runs, not only that it compiles. They import from `trailhead_ui` and `bevy::prelude::*` (which brings
 `bsn!`, `bsn_list!`, `Scene` and `SceneList`), plus the `bevy::ui_widgets` names shown.
 
 The code in this guide is those files' text. A block marked with `<!-- shown: <path>#<region> -->` just before it
@@ -1570,8 +1593,8 @@ dark theme on one screen.
 
 ### The tests an app's views carry
 
-- **Logic, headless.** The view model as a pure function of the state, and the observers under `MinimalPlugins`
-  (recipe 2's `Press` is triggered straight from a test). An event an observer triggers (a press that becomes the
+- **Logic, headless.** The view model as a pure function of the state, and the observers under `MinimalPlugins`, or
+  the drawing too in `test_support::headless` (recipe 2's `Press` is triggered straight from a test). An event an observer triggers (a press that becomes the
   app's own event, the kit's `TextEntered` from a key) waits in the command queue: after `world.trigger(..)`, call
   `world.flush()` before checking what it caused.
 - **In place.** A test that changes something and checks the entity of the changed text is the same and no other

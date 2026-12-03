@@ -106,21 +106,19 @@ fn show_count(presses: Res<Presses>, mut lines: Query<&mut Text, With<CountLine>
 
 #[cfg(test)]
 mod tests {
+    use trailhead_ui::test_support::{headless, settle};
+
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, ButtonExample));
-        for _ in 0..3 {
-            app.update();
-        }
+    // region: test-app
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(ButtonExample);
+        settle(&mut app);
         app
     }
+    // endregion: test-app
 
     fn count_line(app: &mut App) -> (Entity, String) {
         let world = app.world_mut();
@@ -130,7 +128,7 @@ mod tests {
 
     #[test]
     fn a_press_counts_and_the_count_line_changes_in_place() {
-        let mut app = headless();
+        let mut app = headless_example();
         let (line, words) = count_line(&mut app);
         assert_eq!(words, "Pressed 0 times");
 
@@ -144,7 +142,7 @@ mod tests {
 
     #[test]
     fn a_press_triggered_with_no_page_counts_too() {
-        let mut app = headless();
+        let mut app = headless_example();
         app.world_mut().trigger(Press);
         assert_eq!(app.world().resource::<Presses>().0, 1);
     }

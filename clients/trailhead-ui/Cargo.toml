@@ -13,7 +13,7 @@ readme = "README.md"
 workspace = true
 
 [features]
-# `test_support`: key-press helpers for tests of apps built on the kit.
+# `test_support`: a headless app with a theme, and key-press helpers, for tests of apps built on the kit.
 test-support = []
 
 [dependencies]
@@ -38,6 +38,8 @@ png = "0.18"
 [dev-dependencies]
 # The examples open a window: Bevy's windowing and its default plugins.
 bevy = { version = "0.20", default-features = false, features = ["bevy_winit", "x11", "custom_cursor"] }
+# The examples' tests build their apps with the test support, as an app's tests do.
+trailhead-ui = { workspace = true, features = ["test-support"] }
 
 # Each example's tests build its plugin headless, so `cargo test` proves it runs, not only that it compiles.
 [[example]]

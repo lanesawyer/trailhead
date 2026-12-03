@@ -58,27 +58,22 @@ fn spawn_panel(mut commands: Commands) {
 
 #[cfg(test)]
 mod tests {
+    use trailhead_ui::test_support::{headless, settle};
     use trailhead_ui::{ScrollDown, has_scrollbar_room};
 
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, ScrollExample));
-        for _ in 0..3 {
-            app.update();
-        }
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(ScrollExample);
+        settle(&mut app);
         app
     }
 
     #[test]
     fn the_places_scroll_in_a_frame_with_a_bar_beside_them_in_the_panels_padding() {
-        let mut app = headless();
+        let mut app = headless_example();
         let world = app.world_mut();
         let places = world.query_filtered::<Entity, (With<Places>, With<ScrollDown>)>().single(world).unwrap();
         let frame = world.get::<ChildOf>(places).unwrap().parent();

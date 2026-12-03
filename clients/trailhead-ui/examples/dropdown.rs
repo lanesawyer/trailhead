@@ -122,25 +122,16 @@ fn show_shown(
 #[cfg(test)]
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
+    use trailhead_ui::test_support::{headless, settle};
 
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, DropdownExample));
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(DropdownExample);
         settle(&mut app);
         app
-    }
-
-    fn settle(app: &mut App) {
-        for _ in 0..3 {
-            app.update();
-        }
     }
 
     fn the_select(app: &mut App) -> Entity {
@@ -155,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_pick_sets_the_state_and_a_change_elsewhere_is_shown() {
-        let mut app = headless();
+        let mut app = headless_example();
         assert_eq!(chosen(&mut app), [0]);
 
         let select = the_select(&mut app);

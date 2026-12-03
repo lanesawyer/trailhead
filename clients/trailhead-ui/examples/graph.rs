@@ -115,24 +115,16 @@ fn fill_boxes(boxes: Query<(Entity, &GraphNodeBox), Added<GraphNodeBox>>, wanted
 
 #[cfg(test)]
 mod tests {
+    use trailhead_ui::test_support::{headless, settle};
+
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, GraphExample));
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(GraphExample);
         settle(&mut app);
         app
-    }
-
-    fn settle(app: &mut App) {
-        for _ in 0..3 {
-            app.update();
-        }
     }
 
     /// Each card's key and the entity of the box it is drawn in.
@@ -146,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_card_is_drawn_in_each_node_and_kept_when_the_graph_grows() {
-        let mut app = headless();
+        let mut app = headless_example();
         let before = cards(&mut app);
         assert_eq!(before.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["build", "plan", "ship", "test"]);
 

@@ -69,11 +69,34 @@ fn save(activate: On<Activate>, buttons: Query<(), With<SaveButton>>, fields: Qu
 Without `ThemePlugin` no color is set and feathers draws every control fuchsia. An app's systems that spawn or change
 widgets run before the kit's, which are in the `UiPlace` system set in `Update`.
 
+## Testing an app
+
+With the `test-support` feature on in `[dev-dependencies]`, `test_support::headless` builds an app with the kit's
+plugins and a theme but no window or GPU, so a test spawns an app's views, drives them and reads what they show:
+
+```rust
+use bevy::prelude::*;
+use trailhead_ui::test_support::{headless, settle};
+use trailhead_ui::{Theme, size, text};
+
+#[derive(Component)]
+struct Greeting;
+
+let mut app = headless(Theme::new());
+app.add_systems(Startup, |mut commands: Commands| {
+    commands.queue_spawn_scene(text("Hello", size::BODY)).insert(Greeting);
+});
+settle(&mut app);
+let world = app.world_mut();
+let greeting = world.query_filtered::<&Text, With<Greeting>>().single(world).unwrap();
+assert_eq!(greeting.0, "Hello");
+```
+
 ## Feature flags
 
 | Feature | What it adds |
 | --- | --- |
-| `test-support` | The `test_support` module: `settle`, which runs an app until spawned scenes have landed, and `press_key` / `press_escape`, which press a key on a focused entity. Turn it on in `[dev-dependencies]`. |
+| `test-support` | The `test_support` module, for an app's tests: `headless(theme)`, an app with the kit's plugins and the theme but no window or GPU; `settle`, which runs an app until spawned scenes have landed; and `press_key` / `press_escape`, which press a key on a focused entity. Turn it on in `[dev-dependencies]`. |
 
 No feature is on by default.
 

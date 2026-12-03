@@ -107,30 +107,17 @@ fn show_page(
 
 #[cfg(test)]
 mod tests {
-    use bevy::input::ButtonState;
-    use bevy::input::keyboard::{Key, KeyboardInput};
-    use bevy::input_focus::FocusedInput;
+    use bevy::input::keyboard::Key;
+    use trailhead_ui::test_support::{headless, press_key, settle};
 
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window, and Bevy's tab list.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .init_resource::<bevy::input_focus::InputFocus>()
-            .init_resource::<bevy::input_focus::InputFocusVisible>()
-            .add_plugins((bevy::ui_widgets::TabPlugin, UiPlugin, TabsExample));
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(TabsExample);
         settle(&mut app);
         app
-    }
-
-    fn settle(app: &mut App) {
-        for _ in 0..3 {
-            app.update();
-        }
     }
 
     /// The tab picked on the strip, and which pages are displayed.
@@ -152,16 +139,13 @@ mod tests {
     fn press_on_tab(app: &mut App, at: usize, key_code: KeyCode, logical_key: Key) {
         let world = app.world_mut();
         let tab = world.query::<(Entity, &PageTab)>().iter(world).find(|(_, t)| t.0 == at).unwrap().0;
-        let window = world.spawn(Window::default()).id();
-        let input =
-            KeyboardInput { key_code, logical_key, state: ButtonState::Pressed, text: None, repeat: false, window };
-        world.trigger(FocusedInput::new(tab, input, window));
+        press_key(world, tab, key_code, logical_key);
         settle(app);
     }
 
     #[test]
     fn an_arrow_key_turns_to_the_next_tab_and_its_page_alone_shows() {
-        let mut app = headless();
+        let mut app = headless_example();
         assert_eq!(showing(&mut app), (Some(0), vec![0]));
         press_on_tab(&mut app, 0, KeyCode::ArrowRight, Key::ArrowRight);
         assert_eq!(app.world().resource::<ShownPage>().0, 1);

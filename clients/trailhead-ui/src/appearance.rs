@@ -164,14 +164,12 @@ impl ThemePlugin {
     pub fn fixed(theme: Theme, choice: ThemeChoice) -> Self {
         Self { theme, choice, follow_desktop: false }
     }
-}
 
-impl Plugin for ThemePlugin {
-    fn build(&self, app: &mut App) {
+    /// The theme and [`Appearance`] without feathers' plugins, which need a renderer: all a headless app gets of it.
+    pub(crate) fn wear_on(&self, app: &mut App) {
         let appearance = Appearance::new(self.choice);
         let worn = appearance.wear(&self.theme);
-        app.add_plugins(FeathersPlugins)
-            .insert_resource(ClearColor(worn.color(&token::SURFACE_WINDOW)))
+        app.insert_resource(ClearColor(worn.color(&token::SURFACE_WINDOW)))
             .insert_resource(worn.resource())
             .insert_resource(appearance)
             .insert_resource(Painted(self.theme.clone()));
@@ -181,6 +179,13 @@ impl Plugin for ThemePlugin {
         } else {
             app.add_systems(Update, wear);
         }
+    }
+}
+
+impl Plugin for ThemePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(FeathersPlugins);
+        self.wear_on(app);
     }
 }
 

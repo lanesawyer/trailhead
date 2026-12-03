@@ -174,25 +174,16 @@ fn sync_lines(
 
 #[cfg(test)]
 mod tests {
-    use bevy::state::app::StatesPlugin;
+    use trailhead_ui::test_support::{headless, settle};
 
     use super::*;
 
-    /// The example under `MinimalPlugins`, with what the kit's scenes need and no window.
-    fn headless() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default(), bevy::scene::ScenePlugin))
-            .init_asset::<bevy::text::Font>()
-            .init_asset::<Image>()
-            .add_message::<bevy::window::RequestRedraw>()
-            .add_plugins((UiPlugin, ListExample));
+    /// The example under the kit's headless test app, settled.
+    fn headless_example() -> App {
+        let mut app = headless(Theme::new());
+        app.add_plugins(ListExample);
+        settle(&mut app);
         app
-    }
-
-    fn settle(app: &mut App) {
-        for _ in 0..3 {
-            app.update();
-        }
     }
 
     /// Each line's name and count as shown, in order, and every entity under the body.
@@ -226,8 +217,7 @@ mod tests {
 
     #[test]
     fn the_lines_follow_the_data_and_a_change_is_made_in_place() {
-        let mut app = headless();
-        settle(&mut app);
+        let mut app = headless_example();
         let (before, entities) = shown(&mut app);
         assert_eq!(before, rows(&[("Apples", "3"), ("Pears", "0")]));
 

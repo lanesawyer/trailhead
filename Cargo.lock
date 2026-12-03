@@ -8498,6 +8498,7 @@ dependencies = [
  "bevy",
  "open",
  "png",
+ "trailhead-ui",
 ]
 
 [[package]]
