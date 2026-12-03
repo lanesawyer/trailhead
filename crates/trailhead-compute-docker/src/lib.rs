@@ -752,7 +752,7 @@ impl Compute for DockerCompute {
         let info = self.docker.inspect_container(&id.0, Some(opts)).await.map_err(docker_err)?;
         let fs = info.size_root_fs.unwrap_or(0).max(0) as u64;
         // A new sandbox's filesystem is small, but its checkpoint after prepare is not: size the need by its own
-        // largest checkpoint image, or the host's largest while it has none.
+        // largest checkpoint image, or, while it has none, the largest of any sandbox whose container still exists.
         let listed = self.largest_checkpoint(id).await;
         if let Err(e) = &listed {
             tracing::warn!(error = %e, "couldn't list checkpoint images to size the disk a run needs");
