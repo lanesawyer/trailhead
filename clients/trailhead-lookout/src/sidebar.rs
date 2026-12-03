@@ -239,7 +239,7 @@ fn note_failed_search(deep: Option<Res<Deep>>, mut notes: Query<(&mut Node, &mut
 }
 
 /// One entry per project, by key, following the mirror's projects and their tasks.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[expect(clippy::too_many_arguments, clippy::type_complexity)]
 fn sync_projects(
     projects: Query<&Mirrored<Project>>,
     tasks: Query<&Mirrored<Task>>,
@@ -398,6 +398,7 @@ mod tests {
     use crate::board::BoardPlugin;
     use crate::project::ProjectPlugin;
     use crate::widgets::{NavPart, Truncated};
+    use trailhead_shell::testing::settle;
 
     fn app() -> App {
         app_with(Apps::new(vec![crate::Lookout::new().manifest()]))
@@ -427,12 +428,6 @@ mod tests {
         app.world_mut().write_message(SyncItem::Snapshot(Snapshot { at: 1, projects, tasks, ..Default::default() }));
         settle(&mut app);
         app
-    }
-
-    fn settle(app: &mut App) {
-        for _ in 0..4 {
-            app.update();
-        }
     }
 
     #[test]
@@ -811,6 +806,7 @@ mod tests {
                 queue: Vec::new(),
                 last_error: None,
                 holding: None,
+                restart_for: Vec::new(),
                 human_grades: None,
                 usage,
             };
