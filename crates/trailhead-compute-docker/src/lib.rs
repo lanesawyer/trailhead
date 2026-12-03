@@ -486,9 +486,9 @@ impl DockerCompute {
     }
 
     /// The size in bytes and the name of the checkpoint image that sets the sandbox's disk need: the largest of its own
-    /// (a stale image of another sandbox must not hold its runs back), or, while it has none, the largest
-    /// `trailhead-checkpoint` image on the host. `Ok(None)` if there is none; `Err` if they can't be listed (the check
-    /// then falls back to the container's own size).
+    /// (a stale image of another sandbox must not hold its runs back), or, while it has none, the largest checkpoint
+    /// image of a sandbox whose container still exists (images of sandboxes that are gone do not count). `Ok(None)` if
+    /// there is none; `Err` if they can't be listed (the check then falls back to the container's own size).
     async fn largest_checkpoint(&self, id: &SandboxId) -> Result<Option<(u64, String)>, bollard::errors::Error> {
         let filter = vec![CHECKPOINT_REPO.to_string()];
         let opts = ListImagesOptions {
@@ -752,7 +752,7 @@ impl Compute for DockerCompute {
         let info = self.docker.inspect_container(&id.0, Some(opts)).await.map_err(docker_err)?;
         let fs = info.size_root_fs.unwrap_or(0).max(0) as u64;
         // A new sandbox's filesystem is small, but its checkpoint after prepare is not: size the need by its own
-        // largest checkpoint image, or the host's largest while it has none.
+        // largest checkpoint image, or, while it has none, the largest of any sandbox whose container still exists.
         let listed = self.largest_checkpoint(id).await;
         if let Err(e) = &listed {
             tracing::warn!(error = %e, "couldn't list checkpoint images to size the disk a run needs");
