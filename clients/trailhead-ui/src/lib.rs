@@ -253,7 +253,8 @@ struct ReadmeDoctests;
 pub struct UiPlace;
 
 /// What the widgets need at run time: the embedded icon font, the hint, modals, sliders that write their value back,
-/// reordering by dragging, the [`TextSize`] and its keys, and the systems in [`UiPlace`].
+/// reordering by dragging, the [`TextSize`] and its keys, and the systems in [`UiPlace`]. It registers the
+/// `RequestRedraw` message its motion writes, so it runs without Bevy's window plugin (headless, in a test).
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
@@ -262,6 +263,7 @@ impl Plugin for UiPlugin {
             app.add_plugins(TextSizePlugin);
         }
         app.add_plugins((icons::IconsPlugin, hint::HintPlugin, ModalPlugin, InlinePlugin, ReorderPlugin, CanvasPlugin))
+            .add_message::<bevy::window::RequestRedraw>()
             .init_resource::<nav::SidebarWidth>()
             .add_observer(nav::start_edge_drag)
             .add_observer(nav::drag_edge)
@@ -310,5 +312,26 @@ impl Plugin for UiPlugin {
                     .chain()
                     .in_set(UiPlace),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::window::RequestRedraw;
+
+    use super::*;
+
+    /// Under `MinimalPlugins` there is no window plugin to register the redraws the kit writes; `UiPlugin` does.
+    #[test]
+    fn the_plugin_runs_headless_with_nothing_registered_for_it() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), UiPlugin));
+        app.update();
+        assert!(app.world().contains_resource::<Messages<RequestRedraw>>());
+
+        let mut beside_a_window = App::new();
+        beside_a_window.add_plugins((MinimalPlugins, AssetPlugin::default())).add_message::<RequestRedraw>();
+        beside_a_window.add_plugins(UiPlugin);
+        beside_a_window.update();
     }
 }
