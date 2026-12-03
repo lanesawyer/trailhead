@@ -240,6 +240,11 @@ pub use value_list::{
     AddValue, RemoveValue, ValueField, ValueLine, ValueLines, ValueList, ValueListEmpty, ValuesEdited, value_list,
 };
 
+/// Compiles the README's example as a doc test, so it cannot drift from the API.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 /// Where the kit's per-frame systems run in `Update`: opening and closing accordions, cutting titles and captions to
 /// fit, painting tabs. An app's systems that spawn or change widgets go before it.
 #[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
