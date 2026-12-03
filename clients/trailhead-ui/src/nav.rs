@@ -32,7 +32,8 @@ use super::{
 const EDGE_OVERHANG: f32 = -(extent::DRAG_EDGE + stroke::HAIRLINE) / 2.0;
 
 /// How wide the sidebar is: [`extent::SIDEBAR_WIDTH`] until its edge is dragged, then wherever that left it, held
-/// between [`extent::SIDEBAR_MIN_WIDTH`] and [`extent::SIDEBAR_MAX_WIDTH`]. Set it to restore a saved width.
+/// between [`extent::SIDEBAR_MIN_WIDTH`] and [`extent::SIDEBAR_MAX_WIDTH`]. Dragging the edge sets it, and setting it
+/// moves the sidebar and the pages beside it. The kit doesn't keep it from one run to the next.
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
 pub struct SidebarWidth(f32);
 

@@ -1,9 +1,9 @@
-//! The Trailhead UI kit: every control and surface an app's views are built from, one widget to a file. It knows
-//! nothing of Trailhead; Lookout, the factory's Bevy app, is its first user.
+//! A UI kit for Bevy: every control and surface an app's views are built from, one widget to a file, on Bevy's
+//! `bevy_feathers` and `bevy_ui_widgets`.
 //!
-//! The rules (use a widget or grow one, theme tokens, named sizes and spacing, icons, layers) are in the `trailhead-ui`
-//! skill and `docs/factory/ui.md#look-and-components`. Much of this is ported from Lane's bevy-data-explorer. A
-//! widget never imports a view module.
+//! The rules (use a widget or grow one, theme tokens, named sizes and spacing, icons, layers), the catalogue of every
+//! widget and how it is updated in place, and recipes are in the crate's guide, `GUIDE.md`, beside this crate's
+//! `Cargo.toml`. Much of this is ported from bevy-data-explorer. A widget never imports a view module.
 //!
 //! A widget comes in one of three shapes, by what the caller does with it:
 //! - A scene, `fn x(..) -> impl Scene`, spawned with `spawn_scene` or placed with `@x(..)`: most widgets.
