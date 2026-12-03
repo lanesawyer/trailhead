@@ -11,7 +11,7 @@
 //!   ring there. So a modal opens with the keyboard on its title (which takes focus without joining the Tab order), or,
 //!   for a form, on the control that carries [`ModalFocus`] (a form's first field). The one rule: a modal focuses
 //!   its first thing to act on, and one with nothing to type into focuses its title.
-//! - **Never taller than the window.** The frame is capped to [`MAX_HEIGHT_VH`] of the window and only the body
+//! - **Never taller than the window.** The frame is capped to [`extent::MODAL_MAX_HEIGHT_VH`] of the window and only the body
 //!   scrolls, with the kit's scrollbar, so the footer (Save, Cancel) stays in view.
 //! - **Inset like a panel.** The dialog's padding is [`space::PANEL_INSET`], not feathers' narrower one, so the body's
 //!   scrollbar sits in it as it does in every panel instead of hanging over the edge (TRAIL-1143).
@@ -32,24 +32,18 @@ use super::{
     scrollbar, space,
 };
 
-/// How much of the window's height the modal may take, with the barrier's margin around it.
-pub const MAX_HEIGHT_VH: f32 = 80.0;
-/// How much of the window's width the modal may take: all of a [`Modal::wide`] one, and a cap on the rest for a window
-/// narrower than they are.
-pub const MAX_WIDTH_VW: f32 = 85.0;
-
 /// A kind of modal: a marker component that says what its title and width are.
 pub trait Modal: Component {
     fn title(&self) -> String;
     fn width(&self) -> f32 {
         extent::MODAL_WIDTH
     }
-    /// Whether the modal takes all the height it may ([`MAX_HEIGHT_VH`]) rather than its content's: for a detail view,
+    /// Whether the modal takes all the height it may ([`extent::MODAL_MAX_HEIGHT_VH`]) rather than its content's: for a detail view,
     /// which reads better at a steady size than one that jumps with what is in it.
     fn tall(&self) -> bool {
         false
     }
-    /// Whether the modal takes all the width it may ([`MAX_WIDTH_VW`]) instead of [`Modal::width`]: with
+    /// Whether the modal takes all the width it may ([`extent::MODAL_MAX_WIDTH_VW`]) instead of [`Modal::width`]: with
     /// [`Modal::tall`], for a modal that holds a whole area of the app at one size (settings, whichever tab is shown).
     fn wide(&self) -> bool {
         false
@@ -98,7 +92,7 @@ pub struct ModalClosed {
 
 /// Opens `modal` over everything in the window, and returns its root.
 pub fn open_modal<M: Modal>(commands: &mut Commands, modal: M) -> Entity {
-    let width = if modal.wide() { vw(MAX_WIDTH_VW) } else { px(modal.width()) };
+    let width = if modal.wide() { vw(extent::MODAL_MAX_WIDTH_VW) } else { px(modal.width()) };
     let (title, tall) = (modal.title(), modal.tall());
     commands
         .spawn_scene(bsn! {
@@ -136,16 +130,16 @@ fn frame(title: String, width: Val, tall: bool) -> Box<dyn SceneList> {
 }
 
 /// The box inside the dialog, `width` wide unless the window is narrower and as tall as its content or, `tall`, as
-/// [`MAX_HEIGHT_VH`]. Its caps are shares of the window (`vw`, `vh`), which a larger [`TextSize`](crate::TextSize) does
+/// [`extent::MODAL_MAX_HEIGHT_VH`]. Its caps are shares of the window (`vw`, `vh`), which a larger [`TextSize`](crate::TextSize) does
 /// not grow, so a modal whose width in UI pixels comes out wider than the window at 200% is still held inside it.
 fn frame_node(width: Val, tall: bool) -> Node {
     Node {
         flex_direction: FlexDirection::Column,
         row_gap: px(space::ROWS),
         width,
-        height: if tall { vh(MAX_HEIGHT_VH) } else { Val::Auto },
-        max_width: vw(MAX_WIDTH_VW),
-        max_height: vh(MAX_HEIGHT_VH),
+        height: if tall { vh(extent::MODAL_MAX_HEIGHT_VH) } else { Val::Auto },
+        max_width: vw(extent::MODAL_MAX_WIDTH_VW),
+        max_height: vh(extent::MODAL_MAX_HEIGHT_VH),
         ..default()
     }
 }
@@ -465,7 +459,7 @@ mod tests {
         assert_eq!(body.min_height, px(0));
         assert!(app.world().get::<ScrollDown>(slots.body).is_some());
         let frame = app.world_mut().query_filtered::<&Node, With<ModalFrame>>().single(app.world()).unwrap();
-        assert_eq!(frame.max_height, vh(MAX_HEIGHT_VH));
+        assert_eq!(frame.max_height, vh(extent::MODAL_MAX_HEIGHT_VH));
         // The footer is not inside the body, so it stays in view.
         assert!(!app.world().get::<ChildOf>(slots.footer).is_some_and(|c| c.parent() == slots.body));
         // And the body got its scrollbar.
@@ -518,7 +512,7 @@ mod tests {
         let mut widths: Vec<Val> =
             app.world_mut().query_filtered::<&Node, With<ModalFrame>>().iter(app.world()).map(|n| n.width).collect();
         widths.sort_by_key(|w| format!("{w:?}"));
-        assert_eq!(widths, [px(extent::MODAL_WIDTH), vw(MAX_WIDTH_VW)]);
+        assert_eq!(widths, [px(extent::MODAL_WIDTH), vw(extent::MODAL_MAX_WIDTH_VW)]);
     }
 
     #[test]
@@ -534,7 +528,7 @@ mod tests {
         }
         let frames: Vec<Val> =
             app.world_mut().query_filtered::<&Node, With<ModalFrame>>().iter(app.world()).map(|n| n.height).collect();
-        assert!(frames.contains(&vh(MAX_HEIGHT_VH)), "{frames:?}");
+        assert!(frames.contains(&vh(extent::MODAL_MAX_HEIGHT_VH)), "{frames:?}");
         // The body's box grows into the height, so the body fills it.
         let slots = *app.world().get::<ModalSlots>(modal).unwrap();
         let wrap = app.world().get::<ChildOf>(slots.body).unwrap().parent();

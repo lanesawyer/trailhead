@@ -155,8 +155,7 @@ mod truncate;
 mod value_list;
 
 pub use accordion::{
-    ACCORDION_INDENT, Accordion, AccordionCaret, AccordionParts, AccordionTitle, Fold, SectionLevel, spawn_accordion,
-    spawn_header_button,
+    Accordion, AccordionCaret, AccordionParts, AccordionTitle, Fold, SectionLevel, spawn_accordion, spawn_header_button,
 };
 pub use appearance::{Appearance, ThemeChoice, ThemeColors, ThemePlugin};
 pub use badge::{BadgeEdit, BadgeIcon, BadgeLabel, badge};
@@ -188,9 +187,9 @@ pub use inline::{
 pub use input::{InitialText, TextEntered, text_input, text_input_sized};
 pub use keyed::Keyed;
 pub use link::{ExternalLink, link_button, link_tool_button, open_link};
-pub use menu::{MENU_WIDTH, Menu, close_menu_holding, menu_item, spawn_icon_menu};
+pub use menu::{Menu, close_menu_holding, menu_item, spawn_icon_menu};
 pub use modal::{
-    MAX_HEIGHT_VH, Modal, ModalBody, ModalClosed, ModalFocus, ModalFooter, ModalLocked, ModalPlugin, ModalRoot,
+    Modal, ModalBody, ModalClosed, ModalFocus, ModalFooter, ModalFrame, ModalLocked, ModalPlugin, ModalRoot,
     ModalSlots, open_modal,
 };
 pub use motion::{BackgroundFade, RING_TIME, Ring, ease_in, ease_out, ring_pose};
@@ -209,7 +208,7 @@ pub use picture::{
 pub use progress::{MeterPart, Progress, ProgressTone, meter, progress_bar};
 pub use reorder::{DRAG_THRESHOLD, Lifted, RELEASE_SLACK, ReorderItem, ReorderList, ReorderPlugin, Reordered};
 pub use scroll::{ScrollBoth, ScrollDown, scroll_body, scroll_body_node, scroll_frame, scroll_frame_node};
-pub use scrollbar::{SCROLLBAR_GAP, SCROLLBAR_INSET, SCROLLBAR_WIDTH, has_room as has_scrollbar_room, scrollbar};
+pub use scrollbar::{SCROLLBAR_FADE_IN, SCROLLBAR_FADE_OUT, ScrollbarFade, has_room as has_scrollbar_room, scrollbar};
 pub use search::{
     ClearSearch, SearchField, SearchHint, matches_search, spawn_search_field, spawn_search_field_filling,
 };

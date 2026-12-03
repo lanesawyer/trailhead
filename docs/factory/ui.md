@@ -114,7 +114,7 @@ Decided 2026-11-05 (TRAIL-796), after Lane's first real use: Lookout worked but 
 
 **Panels.** The inspector, the forms and the connect panel use the same pane, section, field (label above input) and button widgets. Choices with a fixed set of values, such as a task's priority or status in the form, are dropdowns too.
 
-**Modals.** Every form and dialog is one kit widget, `clients/trailhead-ui/src/modal.rs` (TRAIL-840): feathers' `FeathersDialog` on a backdrop over the window, centered, with a title and a close X. It closes on the X, Escape or a click outside, by default for every modal; a save in flight locks it (`ModalLocked`). The dialog is never taller than `MAX_HEIGHT_VH` of the window: the body scrolls with the kit's scrollbar and the footer (Save, Cancel) stays in view. A kind of modal is a marker type implementing `Modal` (title, width).
+**Modals.** Every form and dialog is one kit widget, `clients/trailhead-ui/src/modal.rs` (TRAIL-840): feathers' `FeathersDialog` on a backdrop over the window, centered, with a title and a close X. It closes on the X, Escape or a click outside, by default for every modal; a save in flight locks it (`ModalLocked`). The dialog is never taller than `extent::MODAL_MAX_HEIGHT_VH` of the window: the body scrolls with the kit's scrollbar and the footer (Save, Cancel) stays in view. A kind of modal is a marker type implementing `Modal` (title, width).
 
 **Checking the look.** A sandbox can't open a window, so the look gets a human review (the `clients/**` grade rule). Since TRAIL-1614 a worker's sandbox draws the views its change alters, before and after, with a software Vulkan driver; they go on the task and to the reviewer ([sandbox.md](sandbox.md#pictures)), which informs that review and doesn't replace it.
 

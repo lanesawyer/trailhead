@@ -251,7 +251,6 @@ field. The Trailhead shell's Server settings list the factory's repos with it.
 | `Accordion` | `Accordion { open: bool }` (component, on `section`) | Set `open` to open or close it. |
 | `Fold` | `Open`, `Closed` | How an accordion starts. |
 | `AccordionTitle`, `AccordionCaret` | components | The full title (`AccordionTitle { full }`, set it to retitle) and the caret, which the kit keeps. |
-| `ACCORDION_INDENT` | `f32` | The space between an accordion body's sides and what is in it. |
 
 Pages that fill the window are under "A sidebar, the rail and navigation".
 
@@ -311,16 +310,14 @@ sidebar coming or going moves the others; a node already in place is left untouc
 | `Modal` | trait on a marker component: `title(&self) -> String`; `width(&self) -> f32` (default `extent::MODAL_WIDTH`); `tall(&self) -> bool`; `wide(&self) -> bool` (both default `false`) | A kind of modal. Every form and dialog is one. `tall` takes all the height it may, for a detail view that reads better at a steady size; `wide` takes all the width it may, with `tall`, for a modal that holds a whole area of the app (settings). |
 | `open_modal` | `open_modal<M: Modal>(commands: &mut Commands, modal: M) -> Entity` | Opens the modal over everything and returns its root (a `ModalRoot`). Close it by despawning the root. |
 | `ModalSlots` | `ModalSlots { body: Entity, footer: Entity, tools: Entity }` (component on the root) | Inserted a frame or so after `open_modal`, once the modal has spawned: fill `body` (it scrolls), put the buttons in `footer` (it never scrolls away), and header controls at the start of `tools`. Fill it from a system on `Added<ModalSlots>`. |
-| `ModalBody`, `ModalFooter`, `ModalRoot` | components | The body, the footer and the backdrop root, for queries. |
+| `ModalBody`, `ModalFooter`, `ModalFrame`, `ModalRoot` | components | The body, the footer, the box capped to the window's size and the backdrop root, for queries. |
 | `ModalFocus` | component | On a control inside a modal (a form's first field) to give it the keyboard when it appears. Without one the modal's title takes it. The rule: a modal focuses its first thing to act on; one with nothing to type into focuses its title. |
 | `ModalLocked` | component | On a modal's root while it cannot close (a save in flight): requests to close it are ignored. |
 | `ModalClosed` | `ModalClosed { modal: Entity }` (event) | Sent just before a modal asked to close is despawned, for its owner to drop what it holds. |
-| `MAX_HEIGHT_VH` | `f32` | How much of the window's height a modal may take. |
 | `spawn_icon_menu` | `spawn_icon_menu(commands: &mut Commands, icon: Icon, hint: Into<String>) -> Menu` | A button showing `icon` and a chevron, with a popup under it. Feathers places the popup and closes it on Escape or a click outside. |
 | `Menu` | `Menu { root, button, popup }` | Put `root` where it goes; fill `popup` with `menu_item`s. |
 | `menu_item` | `menu_item(caption: Into<String>, icon: Option<Icon>, kind: ButtonKind) -> impl Scene` | A row of a menu, in the danger color for `ButtonKind::Danger`. Pressing it sends `Activate` from it and closes the menu. |
 | `close_menu_holding` | `close_menu_holding(commands: &mut Commands, inside: Entity)` | Closes the menu holding `inside`, once something else in it (not a `menu_item`) is done. |
-| `MENU_WIDTH` | `f32` | A menu popup's width. |
 | `dropdown_list` | `dropdown_list() -> impl Scene` | A list hanging under a field (a search's suggestions), floating over what comes after so showing it moves nothing. Put it last in a node holding just the field, which it takes its width from. |
 | `dropdown_item` | `dropdown_item(caption: Into<String>) -> impl Scene` | A row of a dropdown list: a plain button the list's width, cut with an ellipsis. |
 | `Hint` | `Hint(pub String)` (component) | A short hint shown beside whatever the pointer is over: icon-only buttons, truncated text. Set `.0` to change it; empty shows nothing. |
@@ -328,7 +325,7 @@ sidebar coming or going moves the others; a node already in place is left untouc
 
 Closing a modal: the X, Escape and a click outside all end as `RequestClose` (from `bevy::ui_widgets`), which the kit
 answers by despawning the modal, by default for every modal, so no form can opt out by accident. A modal is never
-taller than `MAX_HEIGHT_VH` of the window: only its body scrolls, with the kit's scrollbar, so the footer stays in
+taller than `extent::MODAL_MAX_HEIGHT_VH` of the window: only its body scrolls, with the kit's scrollbar, so the footer stays in
 view.
 
 ### Progress, badges, chips, notices and messages
@@ -384,7 +381,8 @@ screenshots this way, before and after, and opens a pair in the large view on a 
 | `scroll_body_node` | `scroll_body_node(gap: f32, grow: f32) -> Node` | A body's node with another gap or growth. Add `ScrollDown` yourself. |
 | `scrollbar` | `scrollbar(target: Entity, orientation: ControlOrientation) -> impl Scene` | A scrollbar for the scrolling node `target`, spawned into the target's parent after it. It shows only while the area overflows and the pointer is over it, and fades. A vertical bar lies in the holder's right padding, which must be `space::PANEL_INSET`. |
 | `has_scrollbar_room` | `has_scrollbar_room(holder: &Node) -> bool` | Whether a holder has the right padding for its vertical bar; a test pins it for each holder. |
-| `SCROLLBAR_WIDTH`, `SCROLLBAR_GAP`, `SCROLLBAR_INSET` | `f32` | How thick a bar is, its gap from its area, and a horizontal bar's inset from the bottom. |
+| `ScrollbarFade` | `ScrollbarFade(pub f32)` (component) | How far a bar has faded in, 0 to 1, which the kit keeps; for a test to find. |
+| `SCROLLBAR_FADE_IN`, `SCROLLBAR_FADE_OUT` | `f32`, seconds | How long a bar takes to fade in (0.12) and out (0.18). |
 
 The pattern, from Lookout's sidebar:
 
@@ -651,6 +649,8 @@ comment. The scale underneath (`step`: 2, 4, 8, 12) is private to the kit: name 
 | `ROWS` | 8 | Rows of controls in a section or panel |
 | `GROUPS` | 12 | Groups of rows within one panel, and columns side by side |
 | `INDENT` | 12 | How far a nested item sits in from its parent |
+| `ACCORDION_INSET` | 8 | Inside an accordion's body, the same on both sides |
+| `POPUP_GAP` | 2 | Between a popup and the button that opened it |
 | `HINT_MARGIN` | 4 | The least room a hint keeps from the window's or its surface's edge |
 | `DOT` | 8 | A status chip's dot, across |
 | `BADGE_INSET` | 2 | Inside a badge |
@@ -669,7 +669,7 @@ comment. The scale underneath (`step`: 2, 4, 8, 12) is private to the kit: name 
 | `stroke::` | px | For |
 | --- | --- | --- |
 | `HAIRLINE` | 1 | A border, a divider |
-| `GRIP` | 2 | The line a drag edge shows while hovered or dragged |
+| `GRIP` | 2 | A line marking the one under the pointer, dragged or picked: a drag edge's, the tab picked's underline |
 | `RING` | 1.5 | A round check's ring |
 | `EDGE` | 2 | An edge of a graph, readable zoomed out |
 
@@ -685,6 +685,9 @@ comment. The scale underneath (`step`: 2, 4, 8, 12) is private to the kit: name 
 | `PROGRESS_HEIGHT` | 6 | A progress bar |
 | `SIDE_PANEL_WIDTH` | 360 | A panel down the right of the window (an inspector) |
 | `MODAL_WIDTH` | 640 | A modal, unless its kind says otherwise |
+| `MODAL_MAX_HEIGHT_VH`, `MODAL_MAX_WIDTH_VW` | 80, 85 | How much of the window a modal may take, in percent of its height (`vh`) and width (`vw`) |
+| `MENU_WIDTH` | 280 | A menu's popup |
+| `SCROLLBAR_WIDTH`, `SCROLLBAR_GAP`, `SCROLLBAR_INSET` | 6, 3, 3 | How thick a scrollbar is, its gap from its area (it sits in the middle of `space::PANEL_INSET`), and a horizontal bar's inset from the bottom |
 | `SEARCH_WIDTH` | 220 | A search box in a row of controls |
 | `FIELD_LABEL_WIDTH` | 90 | The label column in a sidebar field |
 | `DETAIL_WIDTH`, `DETAIL_SIDEBAR_WIDTH` | 960, 280 | A detail modal and its sidebar of facts |

@@ -76,7 +76,7 @@ pub fn column_empty() -> impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::{SCROLLBAR_GAP, SCROLLBAR_WIDTH};
+    use crate::widgets::extent::{SCROLLBAR_GAP, SCROLLBAR_WIDTH};
 
     fn node_of(bundle: impl Bundle) -> Node {
         let mut world = World::new();

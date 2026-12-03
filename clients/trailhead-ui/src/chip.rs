@@ -5,7 +5,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use super::{BackgroundTone, Hint, Token, radius, size, space, text};
+use super::{BackgroundTone, Hint, Token, size, space, text};
 
 /// A small round dot in `tone`.
 pub fn dot(tone: Token) -> impl Scene {
@@ -13,7 +13,7 @@ pub fn dot(tone: Token) -> impl Scene {
         Node {
             width: { px(space::DOT) },
             height: { px(space::DOT) },
-            border_radius: { BorderRadius::all(px(radius::PANEL)) },
+            border_radius: { BorderRadius::MAX },
         }
         BackgroundTone({ tone })
         ChipDot

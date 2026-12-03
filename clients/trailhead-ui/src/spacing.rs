@@ -39,6 +39,11 @@ pub mod space {
     pub const GROUPS: f32 = step::M;
     /// How far a nested item sits in from its parent: a child's card under its parent's.
     pub const INDENT: f32 = step::M;
+    /// Inside an accordion's body, the same on both sides, so what is in it sits centered in the box rather than
+    /// against its right edge.
+    pub const ACCORDION_INSET: f32 = step::S;
+    /// Between a popup and the button that opened it: a menu's, below or above its button.
+    pub const POPUP_GAP: f32 = step::XXS;
     /// The least room a hint keeps from the edge of the window, or of the surface it stays inside.
     pub const HINT_MARGIN: f32 = step::XS;
 
@@ -73,6 +78,8 @@ pub mod radius {
 
 /// How big a panel is and where it sits.
 pub mod extent {
+    use super::space;
+
     /// The rail of apps down the left edge of a window that holds several: a tool button and room either side.
     pub const RAIL_WIDTH: f32 = 48.0;
     /// An app's sidebar, down the left of the window, until its edge is dragged.
@@ -96,6 +103,21 @@ pub mod extent {
     pub const SIDE_PANEL_WIDTH: f32 = 360.0;
     /// A modal's width, unless its kind says otherwise.
     pub const MODAL_WIDTH: f32 = 640.0;
+    /// How much of the window's height a modal may take, in percent of it (`vh`), with the backdrop's margin around
+    /// it.
+    pub const MODAL_MAX_HEIGHT_VH: f32 = 80.0;
+    /// How much of the window's width a modal may take, in percent of it (`vw`): all of a wide one, and a cap on the
+    /// rest for a window narrower than they are.
+    pub const MODAL_MAX_WIDTH_VW: f32 = 85.0;
+    /// A menu's popup, across (`spawn_icon_menu`).
+    pub const MENU_WIDTH: f32 = 280.0;
+    /// How thick a scrollbar is.
+    pub const SCROLLBAR_WIDTH: f32 = 6.0;
+    /// The gap between a vertical scrollbar and the area it scrolls: the bar sits in the middle of its holder's
+    /// [`space::PANEL_INSET`] of padding, the same gap either side of it.
+    pub const SCROLLBAR_GAP: f32 = (space::PANEL_INSET - SCROLLBAR_WIDTH) / 2.0;
+    /// How far a horizontal scrollbar is inset from the bottom edge of its holder.
+    pub const SCROLLBAR_INSET: f32 = SCROLLBAR_GAP;
     /// A search box's width. Its hint is laid over the field rather than in it, so without one the box shrinks to
     /// nearly nothing in a row of controls.
     pub const SEARCH_WIDTH: f32 = 220.0;
@@ -135,7 +157,8 @@ pub mod extent {
 pub mod stroke {
     /// The thinnest line: a border, a divider.
     pub const HAIRLINE: f32 = 1.0;
-    /// The line a drag edge shows under the pointer and while dragged.
+    /// A line that marks something as the one under the pointer, dragged or picked: a drag edge's line, the
+    /// underline of the tab picked.
     pub const GRIP: f32 = 2.0;
     /// A round check's ring: a little heavier than a hairline, as an icon's lines are.
     pub const RING: f32 = 1.5;

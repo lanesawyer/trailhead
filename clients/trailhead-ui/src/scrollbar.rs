@@ -5,7 +5,7 @@
 //! which the bar sits in the middle of, the same gap on either side of it.
 //! It takes its color from feathers' scrollbar tokens. It shows only while the area overflows and the pointer is over
 //! the area or the bar (anywhere in the node holding both) and inside the window, or while its thumb is being dragged,
-//! which carries on past the holder's edge (TRAIL-1145). It fades in and out over [`FADE_IN`] and [`FADE_OUT`]: its
+//! which carries on past the holder's edge (TRAIL-1145). It fades in and out over [`SCROLLBAR_FADE_IN`] and [`SCROLLBAR_FADE_OUT`]: its
 //! colors are the theme's with their alpha scaled. It starts hidden: shown from the start, it was drawn for a frame before its area's
 //! height was known, a flash on every page that opens (TRAIL-1139).
 
@@ -18,15 +18,8 @@ use bevy::prelude::*;
 use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarDragState};
 use bevy::window::RequestRedraw;
 
+use crate::extent::{SCROLLBAR_GAP, SCROLLBAR_INSET, SCROLLBAR_WIDTH};
 use crate::scroll::scroll_range;
-use crate::space;
-
-/// How thick a scrollbar is.
-pub const SCROLLBAR_WIDTH: f32 = 6.0;
-/// The gap between a vertical scrollbar and the area it scrolls.
-pub const SCROLLBAR_GAP: f32 = (space::PANEL_INSET - SCROLLBAR_WIDTH) / 2.0;
-/// How far a horizontal scrollbar is inset from the bottom edge of its holder.
-pub const SCROLLBAR_INSET: f32 = SCROLLBAR_GAP;
 
 /// Whether a node holding a vertical scroll area has the right padding its scrollbar sits in. Every holder should pass
 /// this; a test pins it for each one.
@@ -35,9 +28,9 @@ pub fn has_room(holder: &Node) -> bool {
 }
 
 /// How long a scrollbar takes to fade in, in seconds.
-pub const FADE_IN: f32 = 0.12;
+pub const SCROLLBAR_FADE_IN: f32 = 0.12;
 /// How long a scrollbar takes to fade out, in seconds: a little slower, so it doesn't snap away.
-pub const FADE_OUT: f32 = 0.18;
+pub const SCROLLBAR_FADE_OUT: f32 = 0.18;
 
 /// How far a scrollbar has faded in: 0 is gone (and not displayed), 1 is the theme's colors.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -88,7 +81,7 @@ fn overflows(orientation: ControlOrientation, range: Vec2) -> bool {
 
 /// `fade` moved toward shown (1) or gone (0) by `seconds`.
 fn step(fade: f32, shown: bool, seconds: f32) -> f32 {
-    if shown { (fade + seconds / FADE_IN).min(1.0) } else { (fade - seconds / FADE_OUT).max(0.0) }
+    if shown { (fade + seconds / SCROLLBAR_FADE_IN).min(1.0) } else { (fade - seconds / SCROLLBAR_FADE_OUT).max(0.0) }
 }
 
 /// Fades each scrollbar in while its target has range to scroll and the pointer is over the node holding the two and
@@ -267,11 +260,11 @@ mod tests {
 
     #[test]
     fn a_bar_fades_in_quickly_and_out_more_slowly() {
-        assert_eq!(step(0.0, true, FADE_IN / 2.0), 0.5);
-        assert_eq!(step(0.5, true, FADE_IN), 1.0);
-        assert_eq!(step(1.0, false, FADE_OUT / 2.0), 0.5);
-        assert_eq!(step(0.5, false, FADE_OUT), 0.0);
-        const { assert!(FADE_OUT > FADE_IN) };
+        assert_eq!(step(0.0, true, SCROLLBAR_FADE_IN / 2.0), 0.5);
+        assert_eq!(step(0.5, true, SCROLLBAR_FADE_IN), 1.0);
+        assert_eq!(step(1.0, false, SCROLLBAR_FADE_OUT / 2.0), 0.5);
+        assert_eq!(step(0.5, false, SCROLLBAR_FADE_OUT), 0.0);
+        const { assert!(SCROLLBAR_FADE_OUT > SCROLLBAR_FADE_IN) };
     }
 
     #[test]
@@ -285,7 +278,7 @@ mod tests {
             .insert((ThemeBackgroundColor(bevy::feathers::tokens::SCROLLBAR_BG), BackgroundColor::default()));
         app.world_mut().entity_mut(holder).insert(Hovered(true));
         app.world_mut().get_mut::<ScrollbarFade>(bar).unwrap().0 = 0.0;
-        app.insert_resource(Tick(FADE_IN / 2.0));
+        app.insert_resource(Tick(SCROLLBAR_FADE_IN / 2.0));
         app.update();
         let color = app.world().get::<BackgroundColor>(bar).unwrap().0;
         assert_eq!(color, full.with_alpha(full.alpha() * 0.5));

@@ -24,15 +24,10 @@ use bevy::window::SystemCursorIcon;
 
 use crate::hover::HoverTone;
 use crate::patch::set_text;
-use crate::spacing::space;
+use crate::spacing::{space, stroke};
 use crate::text::{size, text_dim};
 use crate::theme::{BackgroundTone, BorderTone, TextTone, token};
 use crate::truncate::{truncate_to_width, width_of};
-
-/// How thick the strip's rule is.
-const SEAM: f32 = 1.0;
-/// How thick the line under the tab picked is.
-const INDICATOR: f32 = 2.0;
 
 /// A tab's caption, painted by `style_tabs` and cut to fit by `fit_tabs`, holding the whole of it.
 #[derive(Component, Clone, Default)]
@@ -42,8 +37,8 @@ pub struct TabCaption(String);
 /// down the side.
 pub fn tab_strip(orientation: ControlOrientation) -> impl Scene {
     let (direction, rule) = match orientation {
-        ControlOrientation::Horizontal => (FlexDirection::Row, UiRect::bottom(px(SEAM))),
-        ControlOrientation::Vertical => (FlexDirection::Column, UiRect::right(px(SEAM))),
+        ControlOrientation::Horizontal => (FlexDirection::Row, UiRect::bottom(px(stroke::HAIRLINE))),
+        ControlOrientation::Vertical => (FlexDirection::Column, UiRect::right(px(stroke::HAIRLINE))),
     };
     bsn! {
         Node {
@@ -66,9 +61,11 @@ pub fn tab(caption: impl Into<String>, orientation: ControlOrientation) -> impl 
     let full = caption.clone();
     let (indicator, overlap, justify) = match orientation {
         ControlOrientation::Horizontal => {
-            (UiRect::bottom(px(INDICATOR)), UiRect::bottom(px(-SEAM)), JustifyContent::Center)
+            (UiRect::bottom(px(stroke::GRIP)), UiRect::bottom(px(-stroke::HAIRLINE)), JustifyContent::Center)
         }
-        ControlOrientation::Vertical => (UiRect::right(px(INDICATOR)), UiRect::right(px(-SEAM)), JustifyContent::Start),
+        ControlOrientation::Vertical => {
+            (UiRect::right(px(stroke::GRIP)), UiRect::right(px(-stroke::HAIRLINE)), JustifyContent::Start)
+        }
     };
     bsn! {
         Node {

@@ -153,6 +153,7 @@ pub const SPACING: Rule = Rule {
     manifest: false,
     finds: |line| {
         typed_const(line.code, &["GAP", "INSET", "INDENT", "MARGIN", "PADDING"])
+            || number_after(line.code, "gap: ")
             || (["gap", "padding", "margin"].iter().any(|word| line.code.contains(word)) && typed_px(line.code))
     },
 };
@@ -376,8 +377,14 @@ mod tests {
                     "padding: UiRect::all(px(8)),",
                     "margin: UiRect::left(px(16 * indent)),",
                     "const CHROME_GAP: f32 = 4.0;",
+                    "PopoverPlacement { side, align, gap: 2.0 }",
                 ],
-                &["row_gap: px(space::ROWS),", "padding: UiRect::all(px(0)),", "width: px(260),"],
+                &[
+                    "row_gap: px(space::ROWS),",
+                    "padding: UiRect::all(px(0)),",
+                    "width: px(260),",
+                    "PopoverPlacement { side, align, gap: space::POPUP_GAP }",
+                ],
             ),
             (
                 RADIUS,

@@ -28,9 +28,6 @@ use crate::spacing::{radius, space, stroke};
 use crate::text::{Size, size};
 use crate::truncate::truncate_to_width;
 
-/// Space between a body's sides and what is in it, the same on both so its contents sit centered in the box rather
-/// than against its right edge.
-pub const ACCORDION_INDENT: f32 = space::CONTROL_INSET;
 /// Size the accordion titles are drawn at, which sets how many characters fit.
 const TITLE_FONT: Size = size::BODY;
 /// How deep a section sits, which decides what it is drawn as.
@@ -258,8 +255,8 @@ fn body_patch(open: bool) -> impl Scene {
             row_gap: { px(space::ROWS) },
             border: { UiRect::new(px(stroke::HAIRLINE), px(stroke::HAIRLINE), px(0), px(stroke::HAIRLINE)) },
             padding: { UiRect::new(
-                px(ACCORDION_INDENT),
-                px(ACCORDION_INDENT),
+                px(space::ACCORDION_INSET),
+                px(space::ACCORDION_INSET),
                 px(space::CONTROL_INSET),
                 px(space::CONTROL_INSET),
             ) },

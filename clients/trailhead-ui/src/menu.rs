@@ -12,10 +12,7 @@ use bevy::ui_widgets::popover::{Popover, PopoverAlign, PopoverPlacement, Popover
 use bevy::ui_widgets::{MenuAction, MenuEvent};
 
 use super::buttons::{toned_icon, toned_text};
-use super::{ButtonKind, Hint, Icon, button_icon, layer, space};
-
-/// Width of a menu popup.
-pub const MENU_WIDTH: f32 = 280.0;
+use super::{ButtonKind, Hint, Icon, button_icon, extent, layer, space};
 
 /// What [`spawn_icon_menu`] built.
 pub struct Menu {
@@ -70,7 +67,11 @@ fn placements() -> Vec<PopoverPlacement> {
     [PopoverSide::Bottom, PopoverSide::Top]
         .into_iter()
         .flat_map(|side| {
-            [PopoverAlign::Start, PopoverAlign::End].map(|align| PopoverPlacement { side, align, gap: 2.0 })
+            [PopoverAlign::Start, PopoverAlign::End].map(|align| PopoverPlacement {
+                side,
+                align,
+                gap: space::POPUP_GAP,
+            })
         })
         .collect()
 }
@@ -81,7 +82,7 @@ fn spawn_popup(commands: &mut Commands) -> Entity {
             @FeathersMenuPopup
             Popover { positions: { placements() } }
             Node {
-                width: { px(MENU_WIDTH) },
+                width: { px(extent::MENU_WIDTH) },
                 flex_direction: { FlexDirection::Column },
                 row_gap: { px(space::ROWS) },
                 padding: { UiRect::all(px(space::PANEL_INSET)) },
