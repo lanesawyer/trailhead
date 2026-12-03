@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs the Trailhead window's desktop entry and icons under ~/.local/share, the entry running the given absolute
 # path with the given arguments: the dock's PATH often lacks ~/.cargo/bin. The entry's name must match the window's
-# app id, `trailhead`, for the dock to show its icon. `mise run shell-install` and `shell-install-standalone` run it.
+# app id, `trailhead`, for the dock to show its icon. `mise run shell-install-standalone` runs it; the entry that runs
+# `trailhead app` is the CLI's own, `trailhead app install`.
 set -eu
 
 if [ $# -lt 1 ]; then

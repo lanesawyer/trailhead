@@ -359,7 +359,7 @@ settings page and an app's `Notify` are built since, each marked below.
 
 **On the desktop.**
 
-- The shell sends them while it runs, on Ubuntu (GNOME), over the desktop's notification service on D-Bus, under the desktop entry `mise run shell-install` writes so they carry Trailhead's name and icon. The Mac and Windows are later.
+- The shell sends them while it runs, on Ubuntu (GNOME), over the desktop's notification service on D-Bus, under the desktop entry `trailhead app install` writes so they carry Trailhead's name and icon. The Mac and Windows are later.
 - **Only when the window does not have focus.** With focus, the bell's ring is the notice.
 - **A burst is one notification.** Several at once, those raised during quiet hours, and those raised while the window was not running become one: "10 things need you". The shell keeps the last one it announced in its `LocalStore` entry, per machine, to know what a launch missed.
 - **Pressing one brings the window forward with the bell's panel open.** It goes no further than that (phase 2). To check on Ubuntu: that GNOME on Wayland lets the window come forward from the press; if it does not, the panel is still open when the person gets there.
@@ -504,6 +504,7 @@ build of it there, kept current.
   second one is refused. Two would dial the server as the same two endpoints, and the relay sends the server's
   answers to whichever dialed last, so the other's dials time out for as long as both run (TRAIL-1665: seen on the
   Mac, reproduced with two relay-only clients on one key).
+- **On Linux, a desktop entry.** `trailhead app install` writes `~/.local/share/applications/trailhead.desktop`, whose `Exec` runs `trailhead app` by the CLI's absolute path (the dock's PATH often lacks `~/.cargo/bin`), and the icons it names under `~/.local/share/icons/hicolor` (copies of the shell's, in `crates/trailhead/assets/linux`, kept by `make_icon` and checked by a test), so an apps repo's window is installed by the CLI with no checkout of this repo (TRAIL-1594).
 - **A macOS app.** `trailhead app install` there writes `~/Applications/Trailhead.app`: Trailhead's icon
   (`crates/trailhead/assets/trailhead.icns`, drawn by the shell's `icon` module with macOS's margin) and a script
   that runs `trailhead app` with the PATH of the terminal that installed it, since an app started from the Dock has

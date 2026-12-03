@@ -485,8 +485,10 @@ pub(crate) enum AppCmd {
     /// restarts onto them. Needs cargo on this machine, and no Trailhead server.
     #[cfg(feature = "factory")]
     From { endpoint: String },
-    /// On a Mac: put the window in `~/Applications` as Trailhead.app, with its icon, so it starts from Spotlight,
-    /// Launchpad or the Dock. The app runs `trailhead app` with this terminal's PATH. Run it again after the CLI moves.
+    /// Install the window as an app of the desktop's, with its icon, so it starts from the dock: on a Mac,
+    /// `~/Applications/Trailhead.app`, which runs `trailhead app` with this terminal's PATH; on Linux, a desktop entry
+    /// and icons under `~/.local/share` whose `Exec` runs `trailhead app` by this CLI's path. Run it again after the
+    /// CLI moves.
     Install,
 }
 

@@ -1,7 +1,8 @@
-//! `trailhead app install`: the window as a macOS app, `~/Applications/Trailhead.app`, so it starts from Spotlight,
-//! Launchpad or the Dock with Trailhead's icon instead of from a terminal. The bundle only runs `trailhead app`; the
-//! window it starts is the one that command builds or finds. (On Linux the desktop entry does this:
-//! `mise run shell-install`.)
+//! `trailhead app install`: the window as an app of the desktop's, so it starts from the dock or the launcher with
+//! Trailhead's icon instead of from a terminal. On a Mac it is `~/Applications/Trailhead.app`, a bundle that only runs
+//! `trailhead app`; on Linux a desktop entry and icons under `~/.local/share` whose `Exec` runs `trailhead app`. Either
+//! way the window it starts is the one that command builds or finds, so an apps repo's window is installed by the CLI
+//! with no checkout of this repo.
 
 use std::path::{Path, PathBuf};
 
@@ -17,13 +18,28 @@ const EXECUTABLE: &str = "trailhead-launcher";
 const LOG: &str = "Library/Logs/Trailhead/launcher.log";
 
 pub(crate) fn install() -> Result<()> {
-    if !cfg!(target_os = "macos") {
-        bail!(
-            "`trailhead app install` makes a macOS app; on Linux the desktop entry is installed from the repo with `mise run shell-install`"
-        );
-    }
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     let cli = std::env::current_exe().context("finding this binary")?;
+    if cfg!(target_os = "linux") {
+        let share = std::env::var_os("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from);
+        let entry = desktop_entry(&share, &cli)?;
+        // Best effort, as a desktop without them still finds the entry and the icons at its next look.
+        for (program, args) in [
+            ("update-desktop-database", vec![share.join("applications")]),
+            ("gtk-update-icon-cache", vec!["-q".into(), "-t".into(), share.join("icons/hicolor")]),
+        ] {
+            let _ = std::process::Command::new(program).args(args).output();
+        }
+        println!(
+            "installed {}\nIt runs `{} app`. Start the window once from a terminal first: signing in needs one.",
+            entry.display(),
+            cli.display()
+        );
+        return Ok(());
+    }
+    if !cfg!(target_os = "macos") {
+        bail!("`trailhead app install` makes a macOS app or a Linux desktop entry, and this is neither");
+    }
     let path = std::env::var("PATH").unwrap_or_default();
     let app = bundle(&home.join("Applications"), &cli, &path)?;
     println!(
@@ -55,6 +71,50 @@ fn bundle(applications: &Path, cli: &Path, path: &str) -> Result<PathBuf> {
             .with_context(|| launcher.display().to_string())?;
     }
     Ok(app)
+}
+
+/// The desktop entry, with `Exec=trailhead app` to be replaced by the CLI's absolute path: the dock's PATH often lacks
+/// `~/.cargo/bin`. Its name must match the window's app id, `trailhead`, for the dock to show its icon. The same as
+/// `clients/trailhead-shell/assets/trailhead.desktop`, which `mise run shell-install-standalone` writes.
+const DESKTOP: &str = include_str!("../../assets/linux/trailhead.desktop");
+/// The icons the desktop entry names, by the side in pixels each is drawn at: copies of
+/// `clients/trailhead-shell/assets/icon`, written by `cargo run -p trailhead-shell --example make_icon`.
+const ICONS: [(u32, &[u8]); 4] = [
+    (32, include_bytes!("../../assets/linux/32.png")),
+    (64, include_bytes!("../../assets/linux/64.png")),
+    (128, include_bytes!("../../assets/linux/128.png")),
+    (256, include_bytes!("../../assets/linux/256.png")),
+];
+const SVG: &[u8] = include_bytes!("../../assets/linux/trailhead.svg");
+
+/// Writes the desktop entry running `cli app` and its icons under `share` (`~/.local/share`), replacing what is
+/// there, and returns the entry's path.
+fn desktop_entry(share: &Path, cli: &Path) -> Result<PathBuf> {
+    let cli = cli.to_str().with_context(|| format!("{} is not UTF-8", cli.display()))?;
+    // Characters an Exec line would need escaped; a path with them is refused rather than written wrong.
+    if cli.contains(['"', '`', '$', '\\', '%', '\n']) {
+        bail!("{cli:?} has a character the desktop entry can't hold as it is");
+    }
+    let exec = format!("Exec=\"{cli}\" app");
+    let text: String = DESKTOP
+        .lines()
+        .map(|line| if line == "Exec=trailhead app" { exec.as_str() } else { line })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let applications = share.join("applications");
+    std::fs::create_dir_all(&applications).with_context(|| applications.display().to_string())?;
+    let entry = applications.join("trailhead.desktop");
+    write(&entry, text.as_bytes())?;
+    let hicolor = share.join("icons/hicolor");
+    for (size, png) in ICONS {
+        let dir = hicolor.join(format!("{size}x{size}/apps"));
+        std::fs::create_dir_all(&dir).with_context(|| dir.display().to_string())?;
+        write(&dir.join("trailhead.png"), png)?;
+    }
+    let scalable = hicolor.join("scalable/apps");
+    std::fs::create_dir_all(&scalable).with_context(|| scalable.display().to_string())?;
+    write(&scalable.join("trailhead.svg"), SVG)?;
+    Ok(entry)
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -128,6 +188,36 @@ mod tests {
             let mode = std::fs::metadata(app.join("Contents/MacOS").join(EXECUTABLE)).unwrap().permissions().mode();
             assert_eq!(mode & 0o111, 0o111, "the script is executable");
         }
+    }
+
+    #[test]
+    fn the_desktop_entry_runs_the_cli_by_its_path_and_wears_the_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = desktop_entry(dir.path(), Path::new("/home/me/.cargo/bin/trailhead")).unwrap();
+        assert_eq!(entry, dir.path().join("applications/trailhead.desktop"));
+        let text = std::fs::read_to_string(&entry).unwrap();
+        assert!(text.lines().any(|l| l == "Exec=\"/home/me/.cargo/bin/trailhead\" app"), "{text}");
+        assert!(text.lines().any(|l| l == "Icon=trailhead") && text.lines().any(|l| l == "StartupWMClass=trailhead"));
+        for size in [32, 64, 128, 256] {
+            let png =
+                std::fs::read(dir.path().join(format!("icons/hicolor/{size}x{size}/apps/trailhead.png"))).unwrap();
+            assert_eq!(&png[1..4], b"PNG");
+        }
+        assert!(dir.path().join("icons/hicolor/scalable/apps/trailhead.svg").exists());
+        let refused = desktop_entry(dir.path(), Path::new("/home/$me/trailhead"));
+        assert!(refused.unwrap_err().to_string().contains("can't hold"));
+    }
+
+    /// The entry and icons written are the shell's own, whose copies these are.
+    #[test]
+    fn the_linux_assets_are_the_shells() {
+        let shell = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clients/trailhead-shell/assets");
+        let stale = "stale: run `cargo run -p trailhead-shell --example make_icon`";
+        assert_eq!(std::fs::read_to_string(shell.join("trailhead.desktop")).unwrap(), DESKTOP, "{stale}");
+        for (size, png) in ICONS {
+            assert_eq!(std::fs::read(shell.join(format!("icon/{size}.png"))).unwrap(), png, "{size} px is {stale}");
+        }
+        assert_eq!(std::fs::read(shell.join("icon/trailhead.svg")).unwrap(), SVG, "the SVG is {stale}");
     }
 
     #[test]
