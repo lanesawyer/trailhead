@@ -1,6 +1,7 @@
 //! The builder's reach outside itself: git and cargo. [`Tools`] is the seam its tests fill with a fake; [`System`]
 //! runs the real ones.
 
+use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -79,7 +80,8 @@ impl Default for System {
     }
 }
 
-/// `cargo` on the `PATH`, else rustup's.
+/// `cargo` on the `PATH`, else rustup's. Run with [`System::cargo_in`], which keeps a mise shim found first working
+/// however the server was started.
 fn find_cargo() -> PathBuf {
     let on_path = std::env::var_os("PATH")
         .into_iter()
@@ -158,13 +160,12 @@ impl Tools for System {
             let log = std::fs::File::create(&job.log).map_err(|e| format!("creating {}: {e}", job.log.display()))?;
             let err = log.try_clone().map_err(|e| e.to_string())?;
             let jobs = job.jobs.to_string();
-            let mut cmd = Command::new(&self.cargo);
+            let mut cmd = self.cargo_in(&job.src);
             cmd.args(["build", "--locked", "--profile", &job.profile, "-p", &package, "-j", &jobs]);
             for connector in &job.connectors {
                 cmd.args(["-p", connector]);
             }
-            cmd.current_dir(&job.src)
-                .env("CARGO_TARGET_DIR", &job.target)
+            cmd.env("CARGO_TARGET_DIR", &job.target)
                 .env("CARGO_TERM_COLOR", "never")
                 .stdin(Stdio::null())
                 .stdout(log)
@@ -210,11 +211,21 @@ impl Tools for System {
 }
 
 impl System {
+    /// Cargo, to run in the builder's clone at `src`. When the cargo found is a mise shim, mise refuses a config it
+    /// hasn't been told to trust, and the clone's `mise.toml` (which pins the apps repo's toolchain) never was: so
+    /// the clone is added to `MISE_TRUSTED_CONFIG_PATHS`, keeping whatever that already lists. The builder runs the
+    /// repo's build scripts anyway, so trusting its mise config trusts nothing more.
+    fn cargo_in(&self, src: &Path) -> Command {
+        let mut cmd = Command::new(&self.cargo);
+        cmd.current_dir(src).env(MISE_TRUSTED, trusted_with(std::env::var_os(MISE_TRUSTED), src));
+        cmd
+    }
+
     /// The workspace package with a binary named `trailhead-shell`.
     async fn package(&self, src: &Path) -> Result<String, String> {
-        let out = Command::new(&self.cargo)
+        let out = self
+            .cargo_in(src)
             .args(["metadata", "--format-version", "1", "--no-deps", "--locked"])
-            .current_dir(src)
             .stdin(Stdio::null())
             .kill_on_drop(true)
             .output()
@@ -229,6 +240,21 @@ impl System {
             format!("no package in the apps repo has a binary named {BINARY}; set [shell] package in the user config")
         })
     }
+}
+
+/// mise's list of paths whose config files it trusts without `mise trust`, separated as `PATH` is; a directory
+/// covers the files under it.
+const MISE_TRUSTED: &str = "MISE_TRUSTED_CONFIG_PATHS";
+
+/// `MISE_TRUSTED_CONFIG_PATHS` as it was, with `src` added when it isn't listed.
+fn trusted_with(existing: Option<OsString>, src: &Path) -> OsString {
+    let mut paths: Vec<PathBuf> =
+        existing.iter().flat_map(std::env::split_paths).filter(|p| !p.as_os_str().is_empty()).collect();
+    if !paths.iter().any(|p| p == src) {
+        paths.push(src.to_path_buf());
+    }
+    // A path holding the separator can't be listed; then the clone alone, which is the one the build needs.
+    std::env::join_paths(&paths).unwrap_or_else(|_| src.as_os_str().to_owned())
 }
 
 fn package_with_shell(meta: &serde_json::Value) -> Option<String> {
@@ -280,6 +306,26 @@ mod tests {
         assert_eq!(package_with_shell(&meta).as_deref(), Some("trailhead-apps-shell"));
         assert_eq!(package_with_shell(&serde_json::json!({"packages": []})), None);
         assert_eq!((profile_dir("release"), profile_dir("dev"), profile_dir("fast")), ("release", "debug", "fast"));
+    }
+
+    #[test]
+    fn the_clone_is_added_to_the_config_paths_mise_trusts() {
+        let src = Path::new("/data/shell/src");
+        assert_eq!(trusted_with(None, src), "/data/shell/src");
+        assert_eq!(trusted_with(Some("".into()), src), "/data/shell/src");
+        assert_eq!(trusted_with(Some("/a:/b".into()), src), "/a:/b:/data/shell/src", "what was listed is kept");
+        assert_eq!(trusted_with(Some("/a:/data/shell/src".into()), src), "/a:/data/shell/src", "and not listed twice");
+    }
+
+    #[test]
+    fn every_cargo_the_builder_runs_runs_in_its_clone_with_the_clone_trusted() {
+        let system = System { cargo: "cargo".into() };
+        let src = Path::new("/data/shell/src");
+        let cmd = system.cargo_in(src);
+        let cmd = cmd.as_std();
+        assert_eq!(cmd.get_current_dir(), Some(src));
+        let trusted = cmd.get_envs().find(|(k, _)| *k == MISE_TRUSTED).and_then(|(_, v)| v).unwrap();
+        assert!(std::env::split_paths(trusted).any(|p| p == src), "{trusted:?}");
     }
 
     fn sh(dir: &Path, args: &[&str]) -> String {
