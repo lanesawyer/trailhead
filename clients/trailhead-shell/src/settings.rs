@@ -1,7 +1,8 @@
 //! The window's settings: one modal, "Settings", with its pages listed down its side. The shell's own come first,
-//! under Trailhead: Appearance (the theme, the text size and how the window switches apps), Connection and Server (while the shell has a connection) and About. Then each
-//! app's, under the app's name, in the order the rail shows the apps, whichever app is shown: an app's settings are
-//! found in one place, and the list doesn't change under a person who switches apps.
+//! under Trailhead: Appearance (the theme, the text size and how the window switches apps), Notifications, Connection,
+//! Server and Connectors (while the shell has a connection) and About. Then each app's, under the app's name, in the
+//! order the rail shows the apps, whichever app is shown: an app's settings are found in one place, and the list
+//! doesn't change under a person who switches apps.
 //!
 //! An app adds a page with [`ShellApp::settings_pages`](crate::ShellApp::settings_pages): a [`SettingsPage`], whose
 //! fill is a system given the page's box when the page is shown. The page is spawned when it is picked and despawned
@@ -21,7 +22,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
 pub use crate::settings_modal::{
-    NoPageMatches, SettingsGroup, SettingsModal, SettingsPane, SettingsSearch, SettingsStrip, SettingsTab, ShownPage,
+    FoundPage, NoSettingMatches, SettingsModal, SettingsPane, SettingsSearch, SettingsStrip, SettingsTab, ShownPage,
 };
 pub use crate::settings_pages::{
     ConnectionAct, ShellDir, Shows, TextSizePick, ThemePick, apps_text, build_text, files_text, identity_text,
@@ -48,6 +49,9 @@ pub const APPEARANCE: PageId = PageId::new(SHELL, "appearance");
 pub const CONNECTION: PageId = PageId::new(SHELL, "connection");
 /// What the server's user config says, edited from the window. Listed only in a shell with a connection.
 pub const SERVER: PageId = PageId::new(SHELL, "server");
+/// The connectors the server runs for the apps: each one's settings, secrets, runs and Sync now. Listed only in a shell
+/// with a connection.
+pub const CONNECTORS: PageId = PageId::new(SHELL, "connectors");
 /// How the person wants to be told: a level per source, quiet hours, the sound and the counts. Listed only in a shell
 /// with a connection.
 pub const NOTIFICATIONS: PageId = PageId::new(SHELL, "notifications");
@@ -61,7 +65,6 @@ pub const SHELL_GROUP: &str = "Trailhead";
 pub struct SettingsPage {
     key: &'static str,
     title: &'static str,
-    keywords: &'static [&'static str],
     fill: BoxedSystem<In<Entity>>,
 }
 
@@ -71,14 +74,7 @@ impl SettingsPage {
     /// page's settings and sections under it, reading what it needs to show as any system does. The page is despawned
     /// when another is picked or the modal closes; keep what it shows current from the app's own systems, in place.
     pub fn new<M>(key: &'static str, title: &'static str, fill: impl IntoSystem<In<Entity>, (), M>) -> Self {
-        SettingsPage { key, title, keywords: &[], fill: Box::new(IntoSystem::into_system(fill)) }
-    }
-
-    /// Words the settings' search finds this page by, besides its title and its app's name: what its settings are
-    /// called, and what a person might call them.
-    pub fn keywords(mut self, keywords: &'static [&'static str]) -> Self {
-        self.keywords = keywords;
-        self
+        SettingsPage { key, title, fill: Box::new(IntoSystem::into_system(fill)) }
     }
 }
 
@@ -104,18 +100,7 @@ pub struct PageEntry {
     pub title: &'static str,
     /// What it is listed under: [`SHELL_GROUP`], or its app's name.
     pub group: &'static str,
-    /// What the search finds it by, besides its title and group.
-    pub keywords: &'static [&'static str],
     pub(crate) fill: SystemId<In<Entity>>,
-}
-
-impl PageEntry {
-    /// Whether every word of `query` is somewhere in the page's title, group or keywords. An empty query matches.
-    pub fn matches(&self, query: &str) -> bool {
-        let mut fields = vec![self.title, self.group];
-        fields.extend(self.keywords);
-        trailhead_ui::matches_search(query, &fields)
-    }
 }
 
 /// Every page, in the order the modal lists them.
@@ -158,7 +143,7 @@ pub(crate) fn register(app: &mut App, pages: Vec<(AppId, &'static str, SettingsP
         let id = PageId::new(owner, page.key);
         assert!(listed.iter().all(|p| p.id != id), "`{}` has two settings pages called `{}`", owner.0, page.key);
         let fill = app.world_mut().register_boxed_system(page.fill);
-        listed.push(PageEntry { id, title: page.title, group, keywords: page.keywords, fill });
+        listed.push(PageEntry { id, title: page.title, group, fill });
     }
     app.insert_resource(SettingsPages(listed));
 }
