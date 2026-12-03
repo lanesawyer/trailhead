@@ -10,6 +10,13 @@ Everything an app draws comes from the `trailhead-ui` kit, and how views are bui
 `clients/trailhead-ui/GUIDE.md`. Read it before writing a view. The design behind the shell is
 `docs/app-platform.md` in the `trailhead` repo.
 
+The code in this guide is the text of files cargo builds and tests: the small apps in `tests/guide/` (each with tests
+that run it), the example app and the desktop binary. A block marked with `<!-- shown: <path>#<region> -->` just
+before it (an HTML comment, so it doesn't render) shows the file at `<path>`, from this directory, between its
+`// region: <region>` and `// endregion: <region>` lines, without the marker lines and its indentation; a region in
+several pieces is shown a blank line apart. `tests/guide/main.rs` fails when a block differs from its file, or when a
+`rust` block shows no file, so change the file and copy its text here.
+
 ## 1. What an app is, and what it may not be
 
 An app is:
@@ -38,15 +45,40 @@ The example app (section 8) is the one to copy.
 
 ## 2. The contract: `ShellApp`
 
+<!-- shown: src/lib.rs#shell-app -->
 ```rust
 pub trait ShellApp: Send + Sync + 'static {
     fn manifest(&self) -> Manifest;
+
+    /// Adds the app's state, resources and logic. Runs headless, so tests build an app without a window.
     fn build(&self, app: &mut App);
+
+    /// Adds what spawns and draws. Only a windowed shell calls it, after [`ShellApp::build`].
     fn build_ui(&self, _app: &mut App) {}
+
+    /// Paints the app's own tokens onto the theme every app shares: the colors that encode its data
+    /// (`Theme::paint`) and its aliases of the kit's meanings (`Theme::alias`).
     fn paint(&self, _theme: &mut Theme) {}
-    fn link_jobs(&self) -> Vec<Box<dyn LinkJob>> { Vec::new() }
-    fn settings_pages(&self) -> Vec<SettingsPage> { Vec::new() }
-    fn collections(&self) -> Collections { Collections::none() }
+
+    /// The app's work on the net thread while a control plane is held, such as a stream of its own. A connected
+    /// shell takes them once, before it calls [`ShellApp::build`]; they report over the app's own channels, whose
+    /// other ends the app adds in `build`.
+    fn link_jobs(&self) -> Vec<Box<dyn LinkJob>> {
+        Vec::new()
+    }
+
+    /// The app's pages in the shell's settings, listed under its name after the shell's own. The shell takes them
+    /// once, after [`ShellApp::build`]; each page's fill runs when the page is shown ([`settings::SettingsPage`]).
+    fn settings_pages(&self) -> Vec<SettingsPage> {
+        Vec::new()
+    }
+
+    /// What the app keeps in the app data store: its `collections.toml`, and the collections it reads, each with the
+    /// type its records' data deserializes into. A connected shell mirrors them ([`records`]); the shell takes them
+    /// once, before [`ShellApp::build`]. Nothing by default.
+    fn collections(&self) -> Collections {
+        Collections::none()
+    }
 }
 ```
 
@@ -73,31 +105,35 @@ from anywhere. Its pages are listed down its side: the shell's own first, under 
 text size and how the window switches apps; Notifications, how the person wants to be told; Connection; Server, the
 server's user config; Connectors, the connectors the server runs for the apps; About), then each app's under the
 app's name, in the order of the rail, whichever app is shown. An app does not open a settings modal of its own; it adds
-pages to this one.
+pages to this one. The example app's page, Count (`trailhead_shell::settings::{PageId, SettingsPage}`):
 
+<!-- shown: ../trailhead-app-example/src/lib.rs#settings -->
 ```rust
-use trailhead_shell::settings::{PageId, SettingsPage};
-use trailhead_ui::{ButtonKind, button, setting};
-
-/// The page, so the app's own code can open it: `commands.trigger(OpenSettings { page: Some(COUNT_SETTINGS) })`.
+/// The app's page in the shell's settings: `OpenSettings { page: Some(COUNT_SETTINGS) }` opens it.
 pub const COUNT_SETTINGS: PageId = PageId::new(EXAMPLE, "count");
 
+/// The settings page's button.
 #[derive(Component, Clone, Default)]
 struct ResetButton;
 
-// In `impl ShellApp`:
-fn settings_pages(&self) -> Vec<SettingsPage> {
-    vec![SettingsPage::new(COUNT_SETTINGS.key, "Count", count_settings)]
-}
-
-/// Given the page's box (a `settings_page()`) each time the page is shown.
+/// Fills the settings page, given its box when it is shown: one setting, a button that resets the count.
 fn count_settings(In(page): In<Entity>, mut commands: Commands) {
     let control = bsn_list! {
         @button("Reset the count", None, ButtonKind::Normal)
         ResetButton
         Node { align_self: AlignSelf::FlexStart }
     };
-    commands.spawn_scene(setting("Count", "Sets the count back to nothing.", control)).insert(ChildOf(page));
+    let note = "Sets the count of presses back to nothing, here and in what the shell keeps.";
+    commands.spawn_scene(setting("Count", note, control)).insert(ChildOf(page));
+}
+```
+
+and in its `impl ShellApp`:
+
+<!-- shown: ../trailhead-app-example/src/lib.rs#settings-pages -->
+```rust
+fn settings_pages(&self) -> Vec<SettingsPage> {
+    vec![SettingsPage::new(COUNT_SETTINGS.key, "Count", count_settings)]
 }
 ```
 
@@ -155,6 +191,7 @@ app hangs everything it draws on its own value:
   leaves the view, which tears its page down with no code of the app's own. Added with `add_remembered_view`, the app
   comes back to the view it was on, after a switch to another app and after a restart:
 
+  <!-- shown: tests/guide/views.rs#view -->
   ```rust
   use serde::{Deserialize, Serialize};
   use trailhead_shell::RememberView;
@@ -167,10 +204,20 @@ app hangs everything it draws on its own value:
       Detail,
   }
 
-  // In build, so it holds headless too:
-  app.add_remembered_view::<View>(MY_APP);
-  // In build_ui:
-  app.add_systems(OnEnter(View::List), spawn_list).add_systems(OnExit(View::List), despawn_list);
+  impl ShellApp for Views {
+      fn manifest(&self) -> Manifest {
+          Manifest { id: MY_APP, name: "Views", icon: Icon::Kanban }
+      }
+
+      /// In `build`, so it holds headless too.
+      fn build(&self, app: &mut App) {
+          app.add_remembered_view::<View>(MY_APP);
+      }
+
+      fn build_ui(&self, app: &mut App) {
+          app.add_systems(OnEnter(View::List), spawn_list).add_systems(OnExit(View::List), despawn_list);
+      }
+  }
   ```
 
   `add_remembered_view::<V>(app_id)` adds the sub-state (do not also call `add_sub_state`), keeps the view in the
@@ -187,6 +234,7 @@ app hangs everything it draws on its own value:
   hears every event of its type while another app is shown. Each observer checks that the entity is its own, by a
   marker only the app spawns:
 
+  <!-- shown: ../trailhead-app-example/src/lib.rs#on-button -->
   ```rust
   fn on_button(activate: On<Activate>, buttons: Query<(), With<PressButton>>, mut commands: Commands) {
       if buttons.contains(activate.entity) {
@@ -214,12 +262,26 @@ its connect panel along the bottom, over whatever app is shown.
 ## 5. The `LocalStore`
 
 `LocalStore` is a resource holding each app's own keys and values, kept in one JSON file an app
-(`<shell dir>/apps/<app id>.json`) and written back by the shell after a frame in which one changed.
+(`<shell dir>/apps/<app id>.json`) and written back by the shell after a frame in which one changed. Read in `build`,
+written where the thing changes:
 
+<!-- shown: tests/guide/store.rs#store -->
 ```rust
-let kept: u32 = app.world().resource::<LocalStore>().get(MY_APP, "presses").unwrap_or_default(); // in build
-store.set(MY_APP, "presses", presses.0);                                                     // when it changes
-store.remove(MY_APP, "draft");
+fn build(&self, app: &mut App) {
+    let kept: u32 = app.world().resource::<LocalStore>().get(MY_APP, "presses").unwrap_or_default();
+    app.insert_resource(Presses(kept)).add_observer(count_press).add_observer(send_draft);
+}
+
+/// Keeps the count, when it changes.
+fn count_press(_: On<Press>, mut presses: ResMut<Presses>, mut store: ResMut<LocalStore>) {
+    presses.0 += 1;
+    store.set(MY_APP, "presses", presses.0);
+}
+
+/// A draft sent is no longer kept.
+fn send_draft(_: On<SendDraft>, mut store: ResMut<LocalStore>) {
+    store.remove(MY_APP, "draft");
+}
 ```
 
 `get<T: DeserializeOwned>(app, key) -> Option<T>` returns `None` for a key that is missing or no longer reads as a `T`.
@@ -277,15 +339,22 @@ as its `trailhead-model` type in a `Mirrored<T>` component (`Task`, `Project`, `
 `Dependency`, `Attachment`, a picture's metadata, and `Notification`), with its `TrailheadId` and its `Rev`. The sync is the only thing that changes them: a snapshot replaces
 the lot, and an event replaces one entity only if it is newer. An app never writes to them.
 
+<!-- shown: tests/guide/mirror.rs#rows -->
 ```rust
 use trailhead_model::{Project, Task};
 use trailhead_shell::mirror::{Mirrored, rows};
 
-fn rebuild(tasks: Query<&Mirrored<Task>>, projects: Query<&Mirrored<Project>>) {
+/// What the app last read from the mirror.
+#[derive(Resource, Default)]
+struct Seen {
+    titles: Vec<String>,
+    projects: Vec<String>,
+}
+
+fn rebuild(tasks: Query<&Mirrored<Task>>, projects: Query<&Mirrored<Project>>, mut seen: ResMut<Seen>) {
     let tasks: Vec<Task> = rows(&tasks); // a clone of every task in the mirror
-    for project in &projects {
-        let _name = &project.0.name;
-    }
+    seen.titles = tasks.into_iter().map(|task| task.title).collect();
+    seen.projects = projects.iter().map(|project| project.0.name.clone()).collect();
 }
 ```
 
@@ -307,7 +376,9 @@ which runs on the net thread on its own task. `Fetch::new(read)` takes a closure
 tag the message (with a sequence number) to tell a current answer from a stale one. Modelled on
 `clients/trailhead-lookout/src/detail.rs`:
 
+<!-- shown: tests/guide/fetch.rs#fetch -->
 ```rust
+use trailhead_model::{TaskDetail, TaskKey};
 use trailhead_shell::connection::{Connection, SendNet};
 use trailhead_shell::net::{Fetch, NetCommand};
 
@@ -330,8 +401,38 @@ fn read(seq: u64, key: String) -> Fetch {
     })
 }
 
-// To ask, while Live:   net.write(SendNet(NetCommand::Fetch(read(seq, key))));   with `mut net: MessageWriter<SendNet>`
-// In build:             app.add_message::<DetailReply>();   and a system reading `MessageReader<DetailReply>`
+/// The detail asked for last, and what came back for it.
+#[derive(Resource, Default)]
+struct Shown {
+    seq: u64,
+    detail: Option<Result<Box<TaskDetail>, String>>,
+}
+
+/// Asks for a task's detail, while live.
+fn ask(show: On<ShowDetail>, link: Res<State<Connection>>, mut shown: ResMut<Shown>, mut net: MessageWriter<SendNet>) {
+    if *link.get() == Connection::Live {
+        shown.seq += 1;
+        net.write(SendNet(NetCommand::Fetch(read(shown.seq, show.0.clone()))));
+    }
+}
+
+/// Keeps the answer to the last ask; an answer to an older one is stale.
+fn take_replies(mut replies: MessageReader<DetailReply>, mut shown: ResMut<Shown>) {
+    for reply in replies.read() {
+        if reply.seq == shown.seq {
+            shown.detail = Some(reply.result.clone());
+        }
+    }
+}
+```
+
+In `build`:
+
+<!-- shown: tests/guide/fetch.rs#build -->
+```rust
+fn build(&self, app: &mut App) {
+    app.add_message::<DetailReply>().init_resource::<Shown>().add_observer(ask).add_systems(Update, take_replies);
+}
 ```
 
 Ask only while `Live`, and ask again on `OnEnter(Connection::Live)` for what was in flight when the link dropped,
@@ -368,6 +469,7 @@ disappears.
 
 Modelled on `clients/trailhead-lookout/src/inspector/edit.rs` and `author.rs`:
 
+<!-- shown: tests/guide/title.rs#submit -->
 ```rust
 use trailhead_client::http::{Call, TaskUpdate};
 use trailhead_model::TaskKey;
@@ -472,17 +574,23 @@ the sound: a `Sound` holding a `Speaker` of the test's own, as `src/notification
 
 **Raising one of your own.** Trigger `Notify` from the app's code, and the shell sends it to the server as a command:
 
+<!-- shown: tests/guide/notify.rs#notify -->
 ```rust
 use trailhead_shell::notifications::{Notify, ResolveNotifications};
 
-commands.trigger(
-    Notify::new(MY_APP, "ticklist.due", "Three are due today")
-        .body("Pay the rent, call the vet, water the plants.")
-        .subject("due-today")
-        .link("Open the list", "https://example.com/list"),
-);
-// Later, when the thing no longer needs the person, wherever they dealt with it:
-commands.trigger(ResolveNotifications { source: MY_APP, subject: "due-today".into() });
+fn tell_due(_: On<DueToday>, mut commands: Commands) {
+    commands.trigger(
+        Notify::new(MY_APP, "ticklist.due", "Three are due today")
+            .body("Pay the rent, call the vet, water the plants.")
+            .subject("due-today")
+            .link("Open the list", "https://example.com/list"),
+    );
+}
+
+/// Later, when the thing no longer needs the person, wherever they dealt with it.
+fn dealt_with(_: On<AllDone>, mut commands: Commands) {
+    commands.trigger(ResolveNotifications { source: MY_APP, subject: "due-today".into() });
+}
 ```
 
 - `source` is the app's own id: the panel names the app on it and the rail counts it on the app's button, and the
@@ -510,6 +618,7 @@ app's `Cargo.toml`, not in its Rust: the server checks every write against it an
 neither links the app. The server registers it from the checkout its builder last built, so a shape goes live with the
 window that uses it.
 
+<!-- shown: tests/collections.toml -->
 ```toml
 [collections.snoozes]
 fields = { item = "string", until = "timestamp?" }
@@ -525,6 +634,7 @@ connector's feed and is read-only to the app. Adding or changing this file is a 
 
 The Rust side names the collections the app reads and the type each record's data deserializes into, with serde:
 
+<!-- shown: tests/guide/records.rs#collections -->
 ```rust
 use serde::{Deserialize, Serialize};
 use trailhead_shell::records::Collections;
@@ -534,8 +644,12 @@ pub struct Snooze {
     pub item: String,
     pub until: Option<jiff::Timestamp>,
 }
+```
 
-// In `impl ShellApp`:
+and in `impl ShellApp`:
+
+<!-- shown: tests/guide/records.rs#collections-fn -->
+```rust
 fn collections(&self) -> Collections {
     Collections::declared(include_str!("../collections.toml")).keep::<Snooze>("snoozes")
 }
@@ -549,14 +663,20 @@ an error: the shell says so once in its log and asks again about once a minute.
 
 **Reading.** Each record is an entity holding a `trailhead_shell::records::Record<T>`, read with an ordinary query:
 
+<!-- shown: tests/guide/records.rs#rows -->
 ```rust
 use trailhead_shell::records::{Record, RecordMirror};
 
-fn rows(snoozes: Query<&Record<Snooze>>, mirror: Option<Res<RecordMirror>>) {
-    let loaded = mirror.is_some_and(|m| m.loaded(MY_APP, "snoozes"));
-    for snooze in &snoozes {
-        let (_id, _key, _version, _item) = (snooze.id, &snooze.key, snooze.version, &snooze.data.item);
-    }
+/// What the app last read: whether the snoozes have loaded, and each one's id, key, version and item.
+#[derive(Resource, Default)]
+struct Snoozed {
+    loaded: bool,
+    rows: Vec<(uuid::Uuid, Option<String>, i64, String)>,
+}
+
+fn rows(snoozes: Query<&Record<Snooze>>, mirror: Option<Res<RecordMirror>>, mut snoozed: ResMut<Snoozed>) {
+    snoozed.loaded = mirror.is_some_and(|m| m.loaded(MY_APP, "snoozes"));
+    snoozed.rows = snoozes.iter().map(|s| (s.id, s.key.clone(), s.version, s.data.item.clone())).collect();
 }
 ```
 
@@ -656,6 +776,7 @@ the outbox. So a test of an app that uses the connection needs no server:
 - `sent(&mut app) -> Vec<Submit>` takes what the app sent since the last look, and
   `answer(&mut app, source, Outcome::..)` is the server's answer to the command sent from `source`.
 
+<!-- shown: tests/guide/title.rs#test -->
 ```rust
 use trailhead_shell::commands::{Method, Outcome};
 use trailhead_shell::connection::Connection;
@@ -663,11 +784,15 @@ use trailhead_shell::fixture::{project_json, task_json};
 use trailhead_shell::sync::Snapshot;
 use trailhead_shell::testing::{Other, answer, fill, sent, set_connection, windowed};
 
-let mut app = windowed(ShellPlugin::new().with(MyApp).with(Other));
+let mut app = windowed(ShellPlugin::new().with(Titles).with(Other));
 set_connection(&mut app, Connection::Live);
 let projects = vec![project_json(json!({"id": "p1", "key": "HOME"}))];
-fill(&mut app, Snapshot { at: 1, projects, tasks: vec![task_json(json!({"id": "t1", "key": "HOME-1"}))], ..default() });
-// ... press something that sends a command ...
+let tasks = vec![task_json(json!({"id": "t1", "key": "HOME-1", "title": "Water plants"}))];
+fill(&mut app, Snapshot { at: 1, projects, tasks, ..default() });
+// A person renames the task where its title is shown.
+let title = spawn_title(&mut app);
+let (old, new) = ("Water plants".to_string(), "Water the plants".to_string());
+app.world_mut().trigger(InlineEdited { entity: title, old, new });
 let out = sent(&mut app);
 assert_eq!((out[0].request.method(), out[0].request.call.path().as_str()), (Method::Patch, "/v1/tasks/HOME-1"));
 answer(&mut app, out[0].source, Outcome::Failed("try later".into()));
@@ -800,6 +925,7 @@ parts below.
 
 A shell is assembled by a binary, in about ten lines. `clients/trailhead-desktop/src/main.rs` is the one in this repo:
 
+<!-- shown: ../trailhead-desktop/src/main.rs#main -->
 ```rust
 fn main() {
     let Some(config) = NetConfig::from_env() else {

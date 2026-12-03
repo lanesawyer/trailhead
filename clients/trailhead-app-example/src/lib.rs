@@ -36,8 +36,10 @@ pub const MILESTONE: u32 = 10;
 /// What the app's notifications are about, to resolve them by.
 const COUNT_SUBJECT: &str = "count";
 
+// region: settings
 /// The app's page in the shell's settings: `OpenSettings { page: Some(COUNT_SETTINGS) }` opens it.
 pub const COUNT_SETTINGS: PageId = PageId::new(EXAMPLE, "count");
+// endregion: settings
 
 /// The example app, to give to `ShellPlugin::with`.
 pub struct Example;
@@ -66,9 +68,11 @@ struct CountLine;
 #[derive(Component)]
 struct PressButton;
 
+// region: settings
 /// The settings page's button.
 #[derive(Component, Clone, Default)]
 struct ResetButton;
+// endregion: settings
 
 impl ShellApp for Example {
     fn manifest(&self) -> Manifest {
@@ -89,15 +93,18 @@ impl ShellApp for Example {
             .add_plugins(NotesUiPlugin);
     }
 
+    // region: settings-pages
     fn settings_pages(&self) -> Vec<SettingsPage> {
         vec![SettingsPage::new(COUNT_SETTINGS.key, "Count", count_settings)]
     }
+    // endregion: settings-pages
 
     fn collections(&self) -> Collections {
         Collections::declared(COLLECTIONS).keep::<Note>(NOTES)
     }
 }
 
+// region: settings
 /// Fills the settings page, given its box when it is shown: one setting, a button that resets the count.
 fn count_settings(In(page): In<Entity>, mut commands: Commands) {
     let control = bsn_list! {
@@ -108,6 +115,7 @@ fn count_settings(In(page): In<Entity>, mut commands: Commands) {
     let note = "Sets the count of presses back to nothing, here and in what the shell keeps.";
     commands.spawn_scene(setting("Count", note, control)).insert(ChildOf(page));
 }
+// endregion: settings
 
 fn on_reset_button(activate: On<Activate>, buttons: Query<(), With<ResetButton>>, mut commands: Commands) {
     if buttons.contains(activate.entity) {
@@ -140,11 +148,13 @@ fn count_words(presses: u32) -> String {
     }
 }
 
+// region: on-button
 fn on_button(activate: On<Activate>, buttons: Query<(), With<PressButton>>, mut commands: Commands) {
     if buttons.contains(activate.entity) {
         commands.trigger(Press);
     }
 }
+// endregion: on-button
 
 fn spawn_page(mut commands: Commands, presses: Res<Presses>) {
     let page = commands

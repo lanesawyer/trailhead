@@ -159,6 +159,7 @@ impl Apps {
 }
 
 /// An app the shell can hold.
+// region: shell-app
 pub trait ShellApp: Send + Sync + 'static {
     fn manifest(&self) -> Manifest;
 
@@ -192,6 +193,7 @@ pub trait ShellApp: Send + Sync + 'static {
         Collections::none()
     }
 }
+// endregion: shell-app
 
 /// Moves an app to place `to` on the rail (and everywhere that follows its order), keeping the order for the next
 /// launch: what dragging an app's button on the rail, or Alt and Up or Down on it, does.

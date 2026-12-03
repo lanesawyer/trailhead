@@ -1,0 +1,5 @@
+[collections.snoozes]
+fields = { item = "string", until = "timestamp?" }
+
+[collections.pull_requests]
+from = "github.pull_requests"

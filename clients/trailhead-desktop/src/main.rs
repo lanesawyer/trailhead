@@ -10,6 +10,7 @@ use trailhead_shell::net::NetConfig;
 ///
 /// It is the Trailhead shell holding the apps it ships with: Lookout. A shell with more apps shows a rail down the
 /// left edge.
+// region: main
 fn main() {
     let Some(config) = NetConfig::from_env() else {
         eprintln!("trailhead-shell: no home directory to keep its endpoint key in");
@@ -23,3 +24,4 @@ fn main() {
         .with(Lookout::new().queueing_under(var("LOOKOUT_QUEUE")))
         .run();
 }
+// endregion: main
