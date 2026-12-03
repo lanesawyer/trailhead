@@ -1,6 +1,8 @@
 //! `trailhead factory check`: reads everything a start would and says what is wrong, starting nothing.
 
 use trailhead_client::paths::Paths;
+use trailhead_factory::ComputeConfig;
+use trailhead_plugins::CLAUDE_CODE;
 
 use crate::computes::{compute_name, computes};
 use crate::keys::saved_endpoint_id;
@@ -24,6 +26,21 @@ pub(crate) fn print_secret_sources(opts: &Opts, fnox: &fnox::Fnox, paths: &Paths
         ("GITHUB_WRITER_TOKEN", writer, login::GITHUB_WRITER),
     ] {
         println!("secret {}", login::describe(name, env, fnox, &creds, cred));
+    }
+}
+
+/// What `check` says when the sandboxes would have no model access: a subscription token the harness can't use, or
+/// no credential at all for Docker targets. `None` when nothing is wrong.
+pub(crate) fn harness_credential_line(adapter: &str, has_token: bool, docker: bool) -> Option<String> {
+    match (has_token, adapter == CLAUDE_CODE) {
+        (true, true) => None,
+        (true, false) => Some(format!(
+            "harness: {adapter} can't use CLAUDE_CODE_OAUTH_TOKEN; the token is ignored and sandboxes get no model credential from it"
+        )),
+        (false, _) if docker => Some(format!(
+            "harness: no credential for {adapter}: Docker sandboxes have no model access until the gateway holds one (set CLAUDE_CODE_OAUTH_TOKEN with the claude-code harness)"
+        )),
+        (false, _) => None,
     }
 }
 
@@ -79,6 +96,10 @@ pub async fn check(run: &RunOpts) -> Result<()> {
             failed += 1;
             println!("compute: {e}");
         }
+    }
+    let docker = specs.iter().any(|t| matches!(t.compute, ComputeConfig::Docker { .. }));
+    if let Some(line) = harness_credential_line(&plan.adapter, opts.claude_oauth_token.is_some(), docker) {
+        println!("{line}");
     }
     match saved_endpoint_id(&paths.creds()) {
         Some(id) => println!("endpoint: {id}"),
