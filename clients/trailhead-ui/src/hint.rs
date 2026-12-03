@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn a_hint_stays_inside_its_modal_though_the_window_has_room() {
-        // Measured in Lookout's settings modal: Close is flush with the frame's right edge.
+        // Measured in a settings modal: Close is flush with the frame's right edge.
         let modal = Rect::new(320.0, 246.0, 960.0, 474.5);
         let close = Rect::new(936.0, 246.0, 960.0, 270.0);
         assert_eq!(chosen(close, None), (PopoverSide::Bottom, PopoverAlign::Center));

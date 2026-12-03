@@ -1,5 +1,5 @@
-//! Settings, laid out the one way every app's settings are: Lookout's settings modal, lifted into the kit so an app's
-//! settings look like it.
+//! Settings, laid out the one way every app's settings are: one way for
+//! every app, so settings look alike wherever they are.
 //!
 //! - [`settings_page`]: a page of settings (a modal's body, or one tab's page of it), its settings a row apart.
 //! - [`spawn_settings_section`]: a group of settings under a heading, more than a group's distance from what is above it,

@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn a_message_is_changed_in_place() {
         let mut app = app();
-        let scene = message(Side::Theirs, Icon::Help, "planner · now", "which db?", token::STATUS_WARN);
+        let scene = message(Side::Theirs, Icon::CircleHelp, "planner · now", "which db?", token::STATUS_WARN);
         let said = app.world_mut().commands().spawn_scene(scene).id();
         app.world_mut().flush();
         app.update();
@@ -162,7 +162,7 @@ mod tests {
         assert!(parts_before.contains(&(MessagePart::Body, "which db?".into(), Some(token::STATUS_WARN))));
         app.world_mut()
             .run_system_once(move |mut edit: MessageEdit| {
-                edit.set(said, Icon::Comment, "planner · later", "sqlite, then", &token::TEXT);
+                edit.set(said, Icon::MessageSquare, "planner · later", "sqlite, then", &token::TEXT);
             })
             .unwrap();
         app.update();
@@ -170,6 +170,6 @@ mod tests {
         assert_eq!(after, before, "the same entities");
         assert!(parts_after.iter().any(|(p, words, _)| *p == MessagePart::Head && words == "planner · later"));
         assert!(parts_after.contains(&(MessagePart::Body, "sqlite, then".into(), Some(token::TEXT))));
-        assert!(parts_after.contains(&(MessagePart::Icon, Icon::Comment.glyph().into(), Some(token::TEXT_DIM))));
+        assert!(parts_after.contains(&(MessagePart::Icon, Icon::MessageSquare.glyph().into(), Some(token::TEXT_DIM))));
     }
 }

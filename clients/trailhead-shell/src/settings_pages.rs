@@ -141,7 +141,7 @@ fn connection_page(In(page): In<Entity>, mut commands: Commands) {
     commands.spawn_scene(value(Shows::Identity, "Signed in as", "")).insert(ChildOf(server.rows));
     let acts = commands.spawn_scene(row()).insert(ChildOf(server.rows)).id();
     commands
-        .spawn_scene(button("Re-dial", Some(Icon::Refresh), ButtonKind::Normal))
+        .spawn_scene(button("Re-dial", Some(Icon::RefreshCw), ButtonKind::Normal))
         .insert((ConnectionAct::Redial, ChildOf(acts)));
     commands
         .spawn_scene(button("Disconnect", None, ButtonKind::Normal))

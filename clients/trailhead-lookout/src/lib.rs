@@ -65,7 +65,7 @@ impl Lookout {
 
 impl ShellApp for Lookout {
     fn manifest(&self) -> Manifest {
-        Manifest { id: LOOKOUT, name: "Lookout", icon: Icon::Board }
+        Manifest { id: LOOKOUT, name: "Lookout", icon: Icon::Kanban }
     }
 
     fn link_jobs(&self) -> Vec<Box<dyn LinkJob>> {

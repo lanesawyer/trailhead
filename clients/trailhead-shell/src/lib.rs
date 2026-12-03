@@ -468,7 +468,7 @@ mod tests {
 
     impl ShellApp for Fake {
         fn manifest(&self) -> Manifest {
-            Manifest { id: self.0, name: self.0.0, icon: Icon::Board }
+            Manifest { id: self.0, name: self.0.0, icon: Icon::Kanban }
         }
 
         fn build(&self, app: &mut App) {
@@ -563,7 +563,8 @@ mod tests {
 
     #[test]
     fn the_persons_order_comes_first_then_new_apps_as_listed_and_gone_ones_are_dropped() {
-        let listed = |ids: &[AppId]| ids.iter().map(|id| Manifest { id: *id, name: id.0, icon: Icon::Board }).collect();
+        let listed =
+            |ids: &[AppId]| ids.iter().map(|id| Manifest { id: *id, name: id.0, icon: Icon::Kanban }).collect();
         let kept = |ids: &[&str]| Some(ids.iter().map(|s| s.to_string()).collect());
         let order = |m: Vec<Manifest>| m.into_iter().map(|m| m.id).collect::<Vec<_>>();
         assert_eq!(order(in_kept_order(listed(&[NOTES, MAPS, TREES]), None)), [NOTES, MAPS, TREES]);
@@ -598,7 +599,7 @@ mod tests {
 
     impl ShellApp for Paged {
         fn manifest(&self) -> Manifest {
-            Manifest { id: self.0, name: self.0.0, icon: Icon::Board }
+            Manifest { id: self.0, name: self.0.0, icon: Icon::Kanban }
         }
 
         fn build(&self, _: &mut App) {}
@@ -635,7 +636,7 @@ mod tests {
 
     impl ShellApp for Linked {
         fn manifest(&self) -> Manifest {
-            Manifest { id: NOTES, name: "notes", icon: Icon::Board }
+            Manifest { id: NOTES, name: "notes", icon: Icon::Kanban }
         }
 
         fn link_jobs(&self) -> Vec<Box<dyn LinkJob>> {

@@ -369,7 +369,7 @@ fn spawn_said(commands: &mut Commands, said: &Said) -> Entity {
     if said.id == ASK {
         let shown = crate::widgets::display(said.clamped);
         let read = bsn! {
-            @button("Read the whole spec", Some(Icon::Inspect), ButtonKind::Plain)
+            @button("Read the whole spec", Some(Icon::PanelRightOpen), ButtonKind::Plain)
             Node { display: { shown } }
             ReadSpec
         };

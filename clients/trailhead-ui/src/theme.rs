@@ -1,6 +1,6 @@
 //! The colors the kit wears, in one place.
 //!
-//! Colors come in three layers (`docs/factory/ui.md`, "Colors"). The [`palette`] is raw colors, named only where a
+//! Colors come in three layers (the kit's guide, `GUIDE.md`, section 3). The [`palette`] is raw colors, named only where a
 //! theme is built. The [`token`]s are meanings (a surface, text, the border, a fill, a status), which views and widgets
 //! name. Each one sits on one of feathers' semantic slots where feathers has one, so repainting a meaning with
 //! [`Theme::set`] repaints the kit's widgets and feathers' controls together. A widget's own token is an
@@ -40,7 +40,7 @@ use bevy::prelude::*;
 pub struct Token(pub(crate) ThemeToken);
 
 impl Token {
-    /// A token called `name`. Prefix it with the app's name (`lookout.priority.1`) so it can't collide with the kit's.
+    /// A token called `name`. Prefix it with the app's name (`notes.priority.1`) so it can't collide with the kit's.
     pub const fn new(name: &'static str) -> Self {
         Self(ThemeToken::new_static(name))
     }

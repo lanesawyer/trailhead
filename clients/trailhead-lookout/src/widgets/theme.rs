@@ -146,10 +146,10 @@ pub fn grade_tone(g: Grade) -> Token {
 /// The icon of a kind of comment, the same wherever a comment shows, so its kind reads before its words.
 pub fn comment_icon(kind: CommentKind) -> Icon {
     match kind {
-        CommentKind::Note => Icon::Comment,
+        CommentKind::Note => Icon::MessageSquare,
         CommentKind::Handoff => Icon::Handshake,
         CommentKind::Decision => Icon::Signpost,
-        CommentKind::Question => Icon::Help,
+        CommentKind::Question => Icon::CircleHelp,
         CommentKind::Progress => Icon::Footprints,
         CommentKind::Review => Icon::Eye,
     }

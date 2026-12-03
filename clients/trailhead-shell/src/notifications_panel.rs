@@ -467,7 +467,7 @@ fn spawn_card(commands: &mut Commands, card: &Card) -> Entity {
     };
     commands.spawn_scene(resolved).insert((CardPart::Resolved, ChildOf(head)));
     commands.spawn_scene(text_dim(card.age.clone(), size::SECONDARY)).insert((CardPart::Age, ChildOf(head)));
-    let title = text_toned(card.title.clone(), size::CARD_TITLE, card.title_tone());
+    let title = text_toned(card.title.clone(), size::ITEM_TITLE, card.title_tone());
     commands.spawn_scene(title).insert((CardPart::Title, ChildOf(root)));
     let body = bsn! { @text_dim(card.body.clone(), size::BODY) Node { display: { display(!card.body.is_empty()) } } };
     commands.spawn_scene(body).insert((CardPart::Body, ChildOf(root)));

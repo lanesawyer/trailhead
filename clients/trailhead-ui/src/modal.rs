@@ -9,7 +9,7 @@
 //!   owner to drop what it holds.
 //! - **Focus.** Feathers' dialog keeps Tab inside it, but would hand the keyboard to the last control and draw a focus
 //!   ring there. So a modal opens with the keyboard on its title (which takes focus without joining the Tab order), or,
-//!   for a form, on the control that carries [`ModalFocus`] (a new task's title field). The one rule: a modal focuses
+//!   for a form, on the control that carries [`ModalFocus`] (a form's first field). The one rule: a modal focuses
 //!   its first thing to act on, and one with nothing to type into focuses its title.
 //! - **Never taller than the window.** The frame is capped to [`MAX_HEIGHT_VH`] of the window and only the body
 //!   scrolls, with the kit's scrollbar, so the footer (Save, Cancel) stays in view.
@@ -96,7 +96,7 @@ pub struct ModalClosed {
     pub modal: Entity,
 }
 
-/// Opens `modal` over everything on the board, and returns its root.
+/// Opens `modal` over everything in the window, and returns its root.
 pub fn open_modal<M: Modal>(commands: &mut Commands, modal: M) -> Entity {
     let width = if modal.wide() { vw(MAX_WIDTH_VW) } else { px(modal.width()) };
     let (title, tall) = (modal.title(), modal.tall());
@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_spawns_one_modal_with_its_slots_above_the_board() {
+    fn opening_spawns_one_modal_with_its_slots_above_everything() {
         let mut app = app();
         let modal = open(&mut app);
         assert_eq!(count(&mut app), 1);

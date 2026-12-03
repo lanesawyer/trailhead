@@ -1,5 +1,5 @@
-//! A detail modal's body: a wide main column for the thing itself beside a narrower sidebar of its facts, the way a
-//! task tracker lays out one task. Put it in a [`super::Modal`] whose width is [`extent::DETAIL_WIDTH`].
+//! A detail modal's body: a wide main column for the thing itself beside a narrower sidebar of its facts, the way an issue
+//! tracker lays out one issue. Put it in a [`super::Modal`] whose width is [`extent::DETAIL_WIDTH`].
 
 use bevy::prelude::*;
 

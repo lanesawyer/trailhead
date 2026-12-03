@@ -367,7 +367,7 @@ pub fn nav_item(caption: impl Into<String>, icon: Option<Icon>) -> impl Scene {
 }
 
 /// A [`nav_item`] with `note` just after `caption` and `end` at the far right, both smaller and dimmer: a project's
-/// name, its key, and how many of its tasks are open. A caption too long for the sidebar is cut with an ellipsis.
+/// name, its key, and how many of its items are open. A caption too long for the sidebar is cut with an ellipsis.
 /// Change it in place with [`NavEdit::set_noted`].
 pub fn nav_item_noted(caption: impl Into<String>, note: impl Into<String>, end: impl Into<String>) -> impl Scene {
     let (caption, note, end) = (caption.into(), note.into(), end.into());
@@ -628,7 +628,7 @@ mod tests {
             .init_asset::<bevy::text::Font>()
             .init_asset::<Image>()
             .add_systems(Update, paint_nav_items);
-        let item = app.world_mut().commands().spawn_scene(rail_item(Icon::Board, "Lookout")).id();
+        let item = app.world_mut().commands().spawn_scene(rail_item(Icon::Kanban, "Lookout")).id();
         app.world_mut().flush();
         app.update();
         assert_eq!(app.world().get::<ButtonVariant>(item), Some(&ButtonVariant::Plain));

@@ -104,7 +104,7 @@ fn fill_panel(
             ChangeList,
             ChildOf(slots.body),
         ));
-        let restart = bsn! { @button("Restart", Some(Icon::Refresh), ButtonKind::Primary) PanelAct::Restart };
+        let restart = bsn! { @button("Restart", Some(Icon::RefreshCw), ButtonKind::Primary) PanelAct::Restart };
         commands.spawn_scene(restart).insert(ChildOf(slots.footer));
         commands
             .spawn_scene(bsn! { @button("Later", None, ButtonKind::Normal) PanelAct::Later })

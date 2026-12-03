@@ -106,7 +106,7 @@ pub enum ChangeTextSize {
 }
 
 /// The [`TextSize`], its keys and [`ChangeTextSize`]. Part of [`UiPlugin`](crate::UiPlugin); add it on its own only
-/// where `UiPlugin` isn't (a headless test, or the Trailhead shell's logic, which checks first).
+/// where `UiPlugin` isn't (a headless test, or an app shell's logic, which checks first).
 pub struct TextSizePlugin;
 
 impl Plugin for TextSizePlugin {

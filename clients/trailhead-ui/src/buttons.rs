@@ -1,6 +1,6 @@
 //! Buttons, built on feathers' `FeathersButton` and `FeathersToolButton`.
 //!
-//! - [`button`]: a caption, optionally after an icon, in a [`ButtonKind`]. One `Primary` per surface (New task,
+//! - [`button`]: a caption, optionally after an icon, in a [`ButtonKind`]. One `Primary` per surface (New,
 //!   Save); `Danger` for something destructive (cancel, revert); the rest `Normal`.
 //! - [`tool_button`]: an icon alone, with a [`Hint`] saying what it does. `Plain` on cards and lists, where a row
 //!   of backgrounds would be noise; `Normal` in a toolbar.

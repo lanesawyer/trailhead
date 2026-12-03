@@ -164,7 +164,7 @@ fn spawn_page(mut commands: Commands, presses: Res<Presses>) {
             },
         ))
         .id();
-    commands.queue_spawn_scene(text("Example", size::APP_TITLE)).insert(ChildOf(page));
+    commands.queue_spawn_scene(text("Example", size::TITLE)).insert(ChildOf(page));
     commands
         .queue_spawn_scene(text_dim("The example app: what a new app is copied from", size::BODY))
         .insert(ChildOf(page));

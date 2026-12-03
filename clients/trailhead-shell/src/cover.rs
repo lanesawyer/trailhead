@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(cover.len(), 1);
         let world = app.world();
         let z = world.get::<GlobalZIndex>(cover[0]).unwrap().0;
-        assert!(layer::INSPECTOR < z && z < layer::MODAL, "over an app's panels, under the shell's modals");
+        assert!(layer::SIDE_PANEL < z && z < layer::MODAL, "over an app's panels, under the shell's modals");
         assert!(world.get::<BesideRail>(cover[0]).is_some(), "beside the rail, which it leaves alone");
         assert!(world.get::<Pickable>(cover[0]).is_some_and(|p| p.should_block_lower), "the app gets no pointer");
         assert_eq!(world.get::<Children>(cover[0]).map(|c| c.len()), Some(BARS + 1));

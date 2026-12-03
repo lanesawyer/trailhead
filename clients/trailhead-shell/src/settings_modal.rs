@@ -183,7 +183,7 @@ fn enter_page(
         let margin = Node { margin: UiRect::bottom(px(space::GROUPS)), ..column };
         let found = commands.spawn((Name::new(entry.title), margin, FoundPage(entry.id), ChildOf(pane))).id();
         let title = format!("{} › {}", entry.group, entry.title);
-        commands.spawn_scene(text(title, size::APP_TITLE)).insert(ChildOf(found));
+        commands.spawn_scene(text(title, size::TITLE)).insert(ChildOf(found));
         let holder = commands.spawn_scene(settings_page()).insert(ChildOf(found)).id();
         commands.run_system_with(entry.fill, holder);
     }

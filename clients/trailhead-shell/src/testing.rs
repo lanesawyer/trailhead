@@ -40,7 +40,7 @@ pub struct Other;
 
 impl ShellApp for Other {
     fn manifest(&self) -> Manifest {
-        Manifest { id: OTHER, name: "Other", icon: Icon::Board }
+        Manifest { id: OTHER, name: "Other", icon: Icon::Kanban }
     }
 
     fn build(&self, _: &mut App) {}
@@ -252,7 +252,7 @@ mod tests {
 
     impl ShellApp for Keeper {
         fn manifest(&self) -> Manifest {
-            Manifest { id: KEEPER, name: "Keeper", icon: Icon::Board }
+            Manifest { id: KEEPER, name: "Keeper", icon: Icon::Kanban }
         }
 
         fn build(&self, _: &mut App) {}

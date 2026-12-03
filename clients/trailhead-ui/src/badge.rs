@@ -1,5 +1,5 @@
 //! A badge: a short label, after an icon when there is one, in a small rounded chip, for what a card or row says
-//! about a task (its key, priority, grade, holder, open questions) or a gate's state.
+//! about its item (a key, a priority, who holds it, how many questions wait on it).
 //!
 //! A badge whose words, icon or tone change, or that comes and goes, is changed in place with [`BadgeEdit`].
 

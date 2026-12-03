@@ -36,7 +36,7 @@ struct Keeper(AppId);
 
 impl ShellApp for Keeper {
     fn manifest(&self) -> Manifest {
-        Manifest { id: self.0, name: self.0.0, icon: Icon::Board }
+        Manifest { id: self.0, name: self.0.0, icon: Icon::Kanban }
     }
 
     fn build(&self, app: &mut App) {

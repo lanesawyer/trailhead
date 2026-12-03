@@ -219,10 +219,10 @@ mod tests {
             .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
             .init_asset::<bevy::text::Font>()
             .init_asset::<Image>();
-        let parts = spawn_search_field(&mut app.world_mut().commands(), "Search tasks");
+        let parts = spawn_search_field(&mut app.world_mut().commands(), "Search");
         app.world_mut().flush();
         app.update();
-        // The hint is laid over the field, so it gives the box no width: in a row of controls (Lookout's header) the
+        // The hint is laid over the field, so it gives the box no width: in a row of controls (a page's header) the
         // box shrank to a sliver and the hint wrapped onto the controls beside it.
         let node = app.world().get::<Node>(parts.entry).unwrap();
         assert_eq!((node.width, node.flex_shrink), (px(extent::SEARCH_WIDTH), 0.0));

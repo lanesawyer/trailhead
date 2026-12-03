@@ -129,7 +129,7 @@ impl Plugin for SidebarUiPlugin {
 
 fn spawn_sidebar(mut commands: Commands, apps: Res<Apps>) {
     let root = commands.spawn_scene(sidebar()).insert((Name::new("sidebar"), Sidebar)).id();
-    commands.queue_spawn_scene(text("Lookout", size::APP_TITLE)).insert(ChildOf(root));
+    commands.queue_spawn_scene(text("Lookout", size::TITLE)).insert(ChildOf(root));
     commands
         .queue_spawn_scene(bsn! {
             @button("New task", Some(Icon::Plus), ButtonKind::Primary)
@@ -147,7 +147,7 @@ fn spawn_sidebar(mut commands: Commands, apps: Res<Apps>) {
     let frame = commands.spawn(scroll_frame()).insert(ChildOf(root)).id();
     let places = commands.spawn((scroll_body(), Places)).insert(ChildOf(frame)).id();
     commands.queue_spawn_scene(scrollbar(places, ControlOrientation::Vertical)).insert(ChildOf(frame));
-    for (caption, icon, to) in [("Switchbacks", Icon::Board, NavTo::Board), ("Trail map", Icon::Map, NavTo::Map)] {
+    for (caption, icon, to) in [("Switchbacks", Icon::Kanban, NavTo::Board), ("Trail map", Icon::Map, NavTo::Map)] {
         commands.queue_spawn_scene(nav_item(caption, Some(icon))).insert((to, ChildOf(places)));
     }
     commands

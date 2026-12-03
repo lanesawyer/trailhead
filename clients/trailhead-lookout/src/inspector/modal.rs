@@ -70,9 +70,9 @@ pub(super) const MENU_ACTIONS: [Action; 8] = [
 pub(super) fn menu_look(action: &Action) -> (String, Icon, ButtonKind) {
     match action {
         Action::SetAside => ("Set aside".into(), Icon::Archive, ButtonKind::Normal),
-        Action::Release => ("Release the claim".into(), Icon::Release, ButtonKind::Normal),
+        Action::Release => ("Release the claim".into(), Icon::LockOpen, ButtonKind::Normal),
         Action::Cancel => ("Cancel the task".into(), Icon::CircleX, ButtonKind::Danger),
-        Action::Undo => ("Undo the last change".into(), Icon::Undo, ButtonKind::Normal),
+        Action::Undo => ("Undo the last change".into(), Icon::Undo2, ButtonKind::Normal),
         Action::Revert(h) => (format!("Revert the holder's last {h}h"), Icon::History, ButtonKind::Danger),
         other => (other.label(), Icon::Circle, ButtonKind::Normal),
     }
@@ -97,7 +97,7 @@ pub(super) fn spawn_tools(commands: &mut Commands, tools: Entity) -> Tools {
     let previous = arrow(commands, Icon::ChevronUp, "Previous task in the column (K)", Step::Previous);
     let next = arrow(commands, Icon::ChevronDown, "Next task in the column (J)", Step::Next);
     let graph = commands
-        .spawn_scene(tool_button(Icon::Graph, "Show its subtasks as a graph", ButtonKind::Plain))
+        .spawn_scene(tool_button(Icon::Network, "Show its subtasks as a graph", ButtonKind::Plain))
         .insert((OpensGraph(String::new()), ChildOf(row)))
         .id();
     let menu = spawn_icon_menu(commands, Icon::Ellipsis, "More actions");

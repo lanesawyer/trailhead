@@ -106,7 +106,7 @@ fn spawn_rail(mut commands: Commands, apps: Res<Apps>) {
     let ask = bsn! { @tool_button(Icon::Pencil, ASK_HINT, ButtonKind::Normal) Node { display: Display::None } };
     commands.spawn_scene(ask).insert((AskButton, ChildOf(foot)));
     let update =
-        bsn! { @tool_button(Icon::Refresh, "Update ready", ButtonKind::Primary) Node { display: Display::None } };
+        bsn! { @tool_button(Icon::RefreshCw, "Update ready", ButtonKind::Primary) Node { display: Display::None } };
     commands.spawn_scene(update).insert((UpdateButton, ChildOf(foot)));
     let bell = bsn! { @tool_button(Icon::Bell, BELL_HINT, ButtonKind::Plain) Node { display: Display::None } };
     commands.spawn_scene(bell).insert((BellButton, NotificationBell, ChildOf(foot)));

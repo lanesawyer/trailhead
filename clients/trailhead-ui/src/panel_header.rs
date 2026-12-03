@@ -2,7 +2,7 @@
 //!
 //! The X's top lines up with the title's top, so a title that wraps to a second line leaves the X in the corner.
 //! The header says nothing about what closing does: the X sends feathers' `RequestClose` from itself, which climbs
-//! to whatever owns the panel (the modal's root, the inspector) and is answered there.
+//! to whatever owns the panel (the modal's root, a side panel) and is answered there.
 //!
 //! [`PanelTools`] holds the X; a panel puts its own header controls (a modal's arrows and menu) in it before the X.
 

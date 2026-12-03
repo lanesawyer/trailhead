@@ -27,18 +27,18 @@ impl Plugin for IconsPlugin {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icon {
-    /// Putting something away that can come back: archiving a project.
+    /// A box with a lid: putting something away that can come back.
     Archive,
     ArchiveRestore,
-    /// Something needs the person: the shell's notifications.
+    /// A circle with a slash: stopping or refusing something.
+    Ban,
+    /// A bell: something wants the person.
     Bell,
-    /// A row of rows: the board.
-    Board,
     Bot,
-    /// A day: when something is due or planned.
+    /// A calendar page: a day, when something is due or planned.
     Calendar,
     Check,
-    /// Everything marked done or seen at once: marking every notification read.
+    /// Two checks: everything marked done or seen at once.
     CheckCheck,
     ChevronDown,
     ChevronRight,
@@ -46,45 +46,52 @@ pub enum Icon {
     Circle,
     CircleAlert,
     CircleCheck,
+    /// A question mark in a circle: help, or a question.
+    CircleHelp,
     CircleX,
-    Comment,
     Copy,
     Ellipsis,
-    Eye,
     ExternalLink,
-    /// The software factory, as what raised something.
+    Eye,
+    /// A factory with chimneys: something made by a process rather than a person.
     Factory,
     Filter,
-    /// Fit everything into view: a canvas's "fit all".
-    Fit,
     Flag,
     Footprints,
-    /// Nodes joined by lines: a graph of what depends on what.
-    Graph,
-    Help,
+    /// Two branches joined by an arrow: a pull request.
+    GitPullRequest,
     Handshake,
     History,
     Info,
-    /// Open the inspector on something.
-    Inspect,
+    /// Three columns of bars of different lengths: a board of columns.
+    Kanban,
+    /// An open padlock: letting go of something held.
+    LockOpen,
     LogIn,
     Map,
+    /// A square speech bubble: a comment or a message.
+    MessageSquare,
     Monitor,
     Moon,
+    /// Boxes joined by lines: a graph of what depends on what.
+    Network,
+    /// A window with a panel along its right edge: open a side panel.
+    PanelRightOpen,
     Pencil,
     Plus,
-    PullRequest,
-    Refresh,
-    Release,
+    /// Two arrows chasing round a circle: refresh.
+    RefreshCw,
+    /// Four corners of a frame: fit everything into view.
+    Scan,
     Search,
     Send,
     Settings,
     Shield,
     Signpost,
-    Stop,
     Sun,
     TriangleAlert,
-    Undo,
+    /// An arrow curving back: undo.
+    Undo2,
     User,
     Wifi,
     WifiOff,
@@ -92,12 +99,12 @@ pub enum Icon {
 }
 
 impl Icon {
-    #[cfg(test)]
-    const ALL: [Icon; 53] = [
+    /// Every icon, in the order of their names: for an app that lists them (a picker), and for a test.
+    pub const ALL: [Icon; 53] = [
         Icon::Archive,
         Icon::ArchiveRestore,
+        Icon::Ban,
         Icon::Bell,
-        Icon::Board,
         Icon::Bot,
         Icon::Calendar,
         Icon::Check,
@@ -108,41 +115,41 @@ impl Icon {
         Icon::Circle,
         Icon::CircleAlert,
         Icon::CircleCheck,
+        Icon::CircleHelp,
         Icon::CircleX,
-        Icon::Comment,
         Icon::Copy,
         Icon::Ellipsis,
-        Icon::Eye,
         Icon::ExternalLink,
+        Icon::Eye,
         Icon::Factory,
         Icon::Filter,
-        Icon::Fit,
         Icon::Flag,
         Icon::Footprints,
-        Icon::Graph,
-        Icon::Help,
+        Icon::GitPullRequest,
         Icon::Handshake,
         Icon::History,
         Icon::Info,
-        Icon::Inspect,
+        Icon::Kanban,
+        Icon::LockOpen,
         Icon::LogIn,
         Icon::Map,
+        Icon::MessageSquare,
         Icon::Monitor,
         Icon::Moon,
+        Icon::Network,
+        Icon::PanelRightOpen,
         Icon::Pencil,
         Icon::Plus,
-        Icon::PullRequest,
-        Icon::Refresh,
-        Icon::Release,
+        Icon::RefreshCw,
+        Icon::Scan,
         Icon::Search,
         Icon::Send,
         Icon::Settings,
         Icon::Shield,
         Icon::Signpost,
-        Icon::Stop,
         Icon::Sun,
         Icon::TriangleAlert,
-        Icon::Undo,
+        Icon::Undo2,
         Icon::User,
         Icon::Wifi,
         Icon::WifiOff,
@@ -154,8 +161,8 @@ impl Icon {
         match self {
             Icon::Archive => "\u{e041}",        // archive
             Icon::ArchiveRestore => "\u{e2cd}", // archive-restore
+            Icon::Ban => "\u{e051}",            // ban
             Icon::Bell => "\u{e059}",           // bell
-            Icon::Board => "\u{e4dc}",          // kanban
             Icon::Bot => "\u{e1bb}",            // bot
             Icon::Calendar => "\u{e063}",       // calendar
             Icon::Check => "\u{e06c}",          // check
@@ -166,41 +173,41 @@ impl Icon {
             Icon::Circle => "\u{e076}",         // circle
             Icon::CircleAlert => "\u{e077}",    // circle-alert
             Icon::CircleCheck => "\u{e226}",    // circle-check
+            Icon::CircleHelp => "\u{e082}",     // circle-help
             Icon::CircleX => "\u{e084}",        // circle-x
-            Icon::Comment => "\u{e117}",        // message-square
             Icon::Copy => "\u{e09e}",           // copy
             Icon::Ellipsis => "\u{e0b6}",       // ellipsis
-            Icon::Eye => "\u{e0ba}",            // eye
             Icon::ExternalLink => "\u{e0b9}",   // external-link
+            Icon::Eye => "\u{e0ba}",            // eye
             Icon::Factory => "\u{e29f}",        // factory
             Icon::Filter => "\u{e0dc}",         // filter
-            Icon::Fit => "\u{e257}",            // scan
             Icon::Flag => "\u{e0d1}",           // flag
             Icon::Footprints => "\u{e3b9}",     // footprints
-            Icon::Graph => "\u{e125}",          // network
-            Icon::Help => "\u{e082}",           // circle-help
+            Icon::GitPullRequest => "\u{e0e5}", // git-pull-request
             Icon::Handshake => "\u{e5c0}",      // handshake
             Icon::History => "\u{e1f5}",        // history
             Icon::Info => "\u{e0f9}",           // info
-            Icon::Inspect => "\u{e434}",        // panel-right-open
+            Icon::Kanban => "\u{e4dc}",         // kanban
+            Icon::LockOpen => "\u{e10c}",       // lock-open
             Icon::LogIn => "\u{e10d}",          // log-in
             Icon::Map => "\u{e110}",            // map
+            Icon::MessageSquare => "\u{e117}",  // message-square
             Icon::Monitor => "\u{e11d}",        // monitor
             Icon::Moon => "\u{e11e}",           // moon
+            Icon::Network => "\u{e125}",        // network
+            Icon::PanelRightOpen => "\u{e434}", // panel-right-open
             Icon::Pencil => "\u{e1f9}",         // pencil
             Icon::Plus => "\u{e13d}",           // plus
-            Icon::PullRequest => "\u{e0e5}",    // git-pull-request
-            Icon::Refresh => "\u{e145}",        // refresh-cw
-            Icon::Release => "\u{e10c}",        // lock-open
+            Icon::RefreshCw => "\u{e145}",      // refresh-cw
+            Icon::Scan => "\u{e257}",           // scan
             Icon::Search => "\u{e151}",         // search
             Icon::Send => "\u{e152}",           // send
             Icon::Settings => "\u{e154}",       // settings
             Icon::Shield => "\u{e158}",         // shield
             Icon::Signpost => "\u{e540}",       // signpost
-            Icon::Stop => "\u{e051}",           // ban
             Icon::Sun => "\u{e178}",            // sun
             Icon::TriangleAlert => "\u{e193}",  // triangle-alert
-            Icon::Undo => "\u{e2a1}",           // undo-2
+            Icon::Undo2 => "\u{e2a1}",          // undo-2
             Icon::User => "\u{e19f}",           // user
             Icon::Wifi => "\u{e1ae}",           // wifi
             Icon::WifiOff => "\u{e1af}",        // wifi-off

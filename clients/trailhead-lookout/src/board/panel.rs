@@ -394,13 +394,13 @@ fn sync_tools(
             }
             Some(_) => {}
             None => {
-                let tool = commands.queue_spawn_scene(tool_button(Icon::Inspect, hint, ButtonKind::Plain)).id();
+                let tool = commands.queue_spawn_scene(tool_button(Icon::PanelRightOpen, hint, ButtonKind::Plain)).id();
                 commands.entity(tool).insert((target, ToolKind::Holder, ChildOf(row)));
             }
         }
     }
     if card.graph && present(ToolKind::Graph).is_none() {
-        let tool = tool_button(Icon::Graph, "Show its subtasks as a graph", ButtonKind::Plain);
+        let tool = tool_button(Icon::Network, "Show its subtasks as a graph", ButtonKind::Plain);
         commands.queue_spawn_scene(tool).insert((OpensGraph(card.id.clone()), ToolKind::Graph, ChildOf(row)));
     }
     let Some(pr) = &card.pr else { return };
@@ -414,7 +414,7 @@ fn sync_tools(
         Some(_) => {}
         None => {
             // A page in the browser, so it opens offline too.
-            let link = link_tool_button(Icon::PullRequest, hint, pr.url.clone(), ButtonKind::Plain);
+            let link = link_tool_button(Icon::GitPullRequest, hint, pr.url.clone(), ButtonKind::Plain);
             commands.queue_spawn_scene(link).insert((ToolKind::Pull, ChildOf(row)));
         }
     }
@@ -423,8 +423,8 @@ fn sync_tools(
 fn spawn_tool(commands: &mut Commands, row: Entity, action: &CardAction, act: Act, live: bool) {
     let (icon, hint) = match action {
         CardAction::Edit => (Icon::Pencil, "Edit"),
-        CardAction::Comment => (Icon::Comment, "Comment"),
-        CardAction::Answer { .. } => (Icon::Help, "Answer the open question"),
+        CardAction::Comment => (Icon::MessageSquare, "Comment"),
+        CardAction::Answer { .. } => (Icon::CircleHelp, "Answer the open question"),
     };
     let mut tool = commands.queue_spawn_scene(tool_button(icon, hint, ButtonKind::Plain));
     tool.insert((act, CardTool, ToolKind::of(action), ChildOf(row)));

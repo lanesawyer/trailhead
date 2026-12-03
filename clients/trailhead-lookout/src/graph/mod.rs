@@ -240,7 +240,7 @@ fn node_height(card: &Card) -> f32 {
     let bar = extent::CONTROL_HEIGHT + space::STACKED;
     (space::CONTROL_INSET + stroke::HAIRLINE) * 2.0
         + badge_height
-        + size::CARD_TITLE.px() * LINE_HEIGHT * TITLE_LINES
+        + size::ITEM_TITLE.px() * LINE_HEIGHT * TITLE_LINES
         + badge_height * rows
         + space::CONTROLS * (rows - 1.0)
         + space::STACKED * 3.0
@@ -430,7 +430,7 @@ fn dress_header(
             continue;
         }
         let fit = commands
-            .spawn_scene(tool_button(Icon::Fit, "Fit the whole graph in view", ButtonKind::Plain))
+            .spawn_scene(tool_button(Icon::Scan, "Fit the whole graph in view", ButtonKind::Plain))
             .insert(FitGraph)
             .id();
         let [note, why, approve] = approve::spawn_approve(&mut commands);

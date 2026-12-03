@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-/// The entities of one family of keyed children (all the cards of a board, say) and the models they were last
+/// The entities of one family of keyed children (all the cards of a list, say) and the models they were last
 /// given.
 pub struct Keyed<M> {
     entries: HashMap<String, (Entity, M)>,

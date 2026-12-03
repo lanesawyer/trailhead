@@ -1,4 +1,4 @@
-//! The surfaces controls sit in: a panel over the board, a section within it, and a field (a label over an input).
+//! The surfaces controls sit in: a panel over the page, a section within it, and a field (a label over an input).
 
 use crate::theme::{BorderTone, Surface};
 use bevy::feathers::controls::{ButtonVariant, FeathersButton};
@@ -7,7 +7,7 @@ use bevy::text::LineBreak;
 
 use super::{Truncated, button_text, layer, radius, size, space, stroke, text_dim, token};
 
-/// A panel over the board (the inspector, a form, the connect panel): a column on the panel background, rounded and
+/// A panel over the page (a side panel, a form): a column on the panel background, rounded and
 /// padded. Position it with a `Node` of the caller's, and give it a [`super::layer`].
 pub fn panel() -> impl Scene {
     bsn! {

@@ -34,20 +34,18 @@ impl From<Size> for FontSize {
 pub mod size {
     use super::Size;
 
-    /// Badges, a card's key, counts beside a column's name.
+    /// Badges, an item's key or code, counts beside a heading.
     pub const SMALL: Size = Size(11.0);
-    /// A card's secondary line, a field's label.
+    /// An item's secondary line, a field's label.
     pub const SECONDARY: Size = Size(12.0);
     /// Feathers' own size: body text, button captions.
     pub const BODY: Size = Size(13.0);
-    /// A card's title.
-    pub const CARD_TITLE: Size = Size(14.0);
-    /// A column's name, a panel's heading, an icon.
+    /// The title of one item among many: a card's, a list row's.
+    pub const ITEM_TITLE: Size = Size(14.0);
+    /// A panel's or a group's heading, an icon.
     pub const HEADING: Size = Size(15.0);
-    /// The app's name in the header bar.
-    pub const APP_TITLE: Size = Size(18.0);
-    /// The title of the one thing a detail modal shows.
-    pub const DETAIL_TITLE: Size = Size(18.0);
+    /// The title of a whole page or view: an app's name over its page, the one thing a detail modal shows.
+    pub const TITLE: Size = Size(18.0);
 }
 
 /// A label at `size`.

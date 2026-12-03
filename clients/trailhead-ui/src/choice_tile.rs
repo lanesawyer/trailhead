@@ -1,5 +1,5 @@
 //! A choice shown as a small picture with its caption under it: one of a row of them, for a pick a person should see
-//! rather than read (the Trailhead shell's ways of switching apps, each a little preview that plays). Over
+//! rather than read (a few ways of moving, each a little preview that plays). Over
 //! `bevy_ui_widgets`' headless `Button`, so a press, Enter or Space sends `Activate` from the tile; it answers the pointer
 //! as a plain button does, and the one chosen is ringed in the accent with its caption at full strength.
 //!

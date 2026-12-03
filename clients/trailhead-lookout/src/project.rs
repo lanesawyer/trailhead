@@ -208,7 +208,7 @@ fn spawn_page(mut commands: Commands) {
             ChildOf(panel),
         ))
         .id();
-    commands.queue_spawn_scene(text("", size::APP_TITLE)).insert((ProjectTitle, ChildOf(head)));
+    commands.queue_spawn_scene(text("", size::TITLE)).insert((ProjectTitle, ChildOf(head)));
     commands
         .queue_spawn_scene(bsn! { @button("Edit", Some(Icon::Pencil), ButtonKind::Normal) })
         .insert((EditProject, ChildOf(head)));

@@ -116,7 +116,7 @@ fn spawn_panel(mut commands: Commands) {
             Node { position_type: PositionType::Absolute, left: { px(extent::SIDEBAR_WIDTH) }, right: px(0), bottom: px(0) }
             BesideSidebar
             // Above the board, which fills the window and is spawned later: without this it takes every click here.
-            GlobalZIndex({ layer::CONNECT })
+            GlobalZIndex({ layer::BAR })
         })
         .insert((Name::new("connect"), ConnectPanel))
         .id();

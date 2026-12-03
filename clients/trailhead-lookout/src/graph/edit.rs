@@ -117,7 +117,7 @@ impl NodeEdit {
             NodeEdit::DependsOn => ("Depends on…", Icon::Plus, ButtonKind::Normal),
             NodeEdit::NoLongerDependsOn => ("No longer depends on…", Icon::X, ButtonKind::Normal),
             NodeEdit::Split => ("Split", Icon::Copy, ButtonKind::Normal),
-            NodeEdit::Remove => ("Remove", Icon::Stop, ButtonKind::Danger),
+            NodeEdit::Remove => ("Remove", Icon::Ban, ButtonKind::Danger),
         }
     }
 

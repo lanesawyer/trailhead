@@ -47,7 +47,7 @@ pub(super) fn spawn_panel(mut commands: Commands) {
             }
             // Above the board, which fills the window and is spawned later, so it would take every click here; below
             // the form that "answer" opens.
-            GlobalZIndex({ layer::INSPECTOR })
+            GlobalZIndex({ layer::SIDE_PANEL })
         })
         .insert((Name::new("inspector"), InspectorPanel))
         .id();

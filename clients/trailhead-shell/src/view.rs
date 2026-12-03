@@ -116,7 +116,7 @@ mod tests {
 
     impl ShellApp for Notes {
         fn manifest(&self) -> Manifest {
-            Manifest { id: NOTES, name: "Notes", icon: Icon::Board }
+            Manifest { id: NOTES, name: "Notes", icon: Icon::Kanban }
         }
 
         fn build(&self, app: &mut App) {

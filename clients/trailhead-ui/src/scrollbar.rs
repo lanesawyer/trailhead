@@ -1,6 +1,6 @@
 //! A scrollbar along one edge of a scrolling area: [`scrollbar`] for the area and the way it scrolls.
 //!
-//! A vertical one lies just outside the area's right edge, in the padding of the node that holds the area, so the area is as wide with it as without and the spacing left and right stays equal; a horizontal one along the bottom (the board).
+//! A vertical one lies just outside the area's right edge, in the padding of the node that holds the area, so the area is as wide with it as without and the spacing left and right stays equal; a horizontal one along the bottom (a board of columns).
 //! Spawn it as a child of the node that holds the area; that node needs `space::PANEL_INSET` of padding on the right,
 //! which the bar sits in the middle of, the same gap on either side of it.
 //! It takes its color from feathers' scrollbar tokens. It shows only while the area overflows and the pointer is over

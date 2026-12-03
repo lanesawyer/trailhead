@@ -250,7 +250,7 @@ pub(super) fn layout_task(
             text_block(&facts.description, size::BODY, Tone::Body)
         };
         (
-            ("m/title/text".to_string(), text_block(&facts.title, size::DETAIL_TITLE, Tone::Body)),
+            ("m/title/text".to_string(), text_block(&facts.title, size::TITLE, Tone::Body)),
             ("m/description/text".to_string(), description),
         )
     };
@@ -538,7 +538,7 @@ fn spawn_answer_buttons(
     live: bool,
 ) -> (Entity, Entity) {
     let answer = commands
-        .spawn_scene(bsn! { @tool_button(Icon::Comment, "Answer", ButtonKind::Normal) })
+        .spawn_scene(bsn! { @tool_button(Icon::MessageSquare, "Answer", ButtonKind::Normal) })
         .insert((act, ChildOf(line)))
         .id();
     let source = control(controls, commands, subject, &resolve_action);
@@ -568,13 +568,13 @@ fn spawn_act(
     let press = sends(source, subject.clone(), action.clone());
     match action {
         Action::Release => {
-            commands.spawn_scene(bsn! { @button(action.label(), Some(Icon::Release), ButtonKind::Normal) @{press} })
+            commands.spawn_scene(bsn! { @button(action.label(), Some(Icon::LockOpen), ButtonKind::Normal) @{press} })
         }
         Action::Undo => {
-            commands.spawn_scene(bsn! { @button(action.label(), Some(Icon::Undo), ButtonKind::Normal) @{press} })
+            commands.spawn_scene(bsn! { @button(action.label(), Some(Icon::Undo2), ButtonKind::Normal) @{press} })
         }
         Action::Cancel => {
-            commands.spawn_scene(bsn! { @button(action.label(), Some(Icon::Stop), ButtonKind::Danger) @{press} })
+            commands.spawn_scene(bsn! { @button(action.label(), Some(Icon::Ban), ButtonKind::Danger) @{press} })
         }
         Action::Revert(_) => {
             commands.spawn_scene(bsn! { @button(action.label(), Some(Icon::History), ButtonKind::Danger) @{press} })
@@ -702,7 +702,7 @@ pub(super) fn spawn_block(
         Block::Composer { answering, note, .. } => spawn_composer(commands, controls, subject, answering, note),
         Block::Inline { field, value } => {
             let (hint, lines, font) = match field {
-                Field::Title => ("Add a title", 1.0, size::DETAIL_TITLE),
+                Field::Title => ("Add a title", 1.0, size::TITLE),
                 _ => ("Add a description", DESCRIPTION_LINES, size::BODY),
             };
             commands
@@ -733,9 +733,9 @@ pub(super) fn spawn_block(
             .spawn_scene(bsn! { @button("Logs for this task", None, ButtonKind::Normal) })
             .insert(OpensLogs(key.clone()))
             .id(),
-        Block::Link { caption, url } => {
-            commands.spawn_scene(link_button(Icon::PullRequest, caption.clone(), url.clone(), ButtonKind::Plain)).id()
-        }
+        Block::Link { caption, url } => commands
+            .spawn_scene(link_button(Icon::GitPullRequest, caption.clone(), url.clone(), ButtonKind::Plain))
+            .id(),
         Block::Project(key) => commands
             .spawn_scene(bsn! { @button(key.clone(), None, ButtonKind::Plain) })
             .insert(OpensProject(key.clone()))

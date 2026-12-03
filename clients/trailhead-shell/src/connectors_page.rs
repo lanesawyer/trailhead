@@ -177,7 +177,7 @@ fn spawn_connector(commands: &mut Commands, info: &ConnectorInfo, draft: Option<
     commands.spawn_scene(notice()).insert((part(Part::SaveNotice), ChildOf(rows)));
     let bar = commands.spawn_scene(row()).insert(ChildOf(rows)).id();
     commands.spawn_scene(button("Save", None, ButtonKind::Primary)).insert((part(Part::Save), ChildOf(bar)));
-    let sync = button("Sync now", Some(Icon::Refresh), ButtonKind::Normal);
+    let sync = button("Sync now", Some(Icon::RefreshCw), ButtonKind::Normal);
     commands.spawn_scene(sync).insert((part(Part::Sync), Hint(SYNC_HINT.into()), ChildOf(bar)));
     commands.spawn_scene(notice()).insert((part(Part::SyncNotice), ChildOf(rows)));
     section.section

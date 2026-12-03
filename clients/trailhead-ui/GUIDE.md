@@ -85,7 +85,7 @@ is written `Into<String>` to save room.
 | `text_toned` | `text_toned(content: Into<String>, size: Size, tone: Token) -> impl Scene` | A label in a theme color (a warning line). | `set_text`; insert a new `TextTone` to recolor. |
 | `text_mono` | `text_mono(content: Into<String>, size: Size, tone: Token) -> impl Bundle` | Monospace (Bevy's built-in Fira Mono): log lines, ids, code. A bundle, not a scene: `commands.spawn(text_mono(..))`. | `set_text`; a new `TextTone`. |
 | `button_text` | `button_text(text: Into<String>) -> impl Scene` | A caption inside a hand-built button, in the button's own text color. Feathers' `label` keeps the window's text color on a primary or disabled button; this one follows the button. | `set_text`. |
-| `Size`, `size` | `size::SMALL` .. `size::DETAIL_TITLE`; `Size::px(self) -> f32` | The text scale (section 3). | |
+| `Size`, `size` | `size::SMALL` .. `size::TITLE`; `Size::px(self) -> f32` | The text scale (section 3). | |
 | `text_truncated` | `text_truncated(content: Into<String>, size: Size) -> impl Scene` | One line cut with an ellipsis to the room its row leaves it, growing to take that room: a list row's title beside its buttons. The row's width must come from outside it, as for `Truncated`. | Set its `Truncated`'s `full`. |
 | `Truncated` | `Truncated { full: String, size: Size }` (component) | A text cut with an ellipsis to the room its parent leaves beside its siblings. The parent's width must come from outside it (`flex_grow`, `min_width: px(0)`), or each cut narrows it again. | Set `full`, never the `Text`, which the kit rewrites. |
 | `truncate_to_width` | `truncate_to_width(text: &str, width: f32, font_size: Size) -> String` | Cut a string to a width by the kit's fixed glyph estimate. | |
@@ -468,7 +468,7 @@ middle, where its edges meet it).
 
 | Item | Signature | What it is for |
 | --- | --- | --- |
-| `Icon` | enum; `glyph(self) -> &'static str` | A Lucide glyph from the embedded icon font. The variants are listed in section 3. |
+| `Icon` | enum; `glyph(self) -> &'static str`; `Icon::ALL` | A Lucide glyph from the embedded icon font, named for the glyph, not for a use. `ALL` lists every one, in the order of their names (an icon picker). The variants are listed in section 3. |
 | `icon_text` | `icon_text(icon: Icon) -> impl Scene` | An icon in text, at `size::HEADING`, with no color of its own: give it a `TextTone`. |
 | `button_icon` | `button_icon(icon: Icon) -> impl Scene` | An icon as a hand-built button's caption, in the button's text color. `button` and `tool_button` already use it. |
 
@@ -626,13 +626,12 @@ are named for where text sits, so the scale is one edit. `Size::px` is for measu
 
 | `size::` | px | For |
 | --- | --- | --- |
-| `SMALL` | 11 | Badges, a card's key, counts beside a column's name |
-| `SECONDARY` | 12 | A card's secondary line, a field's label |
+| `SMALL` | 11 | Badges, an item's key or code, counts beside a heading |
+| `SECONDARY` | 12 | An item's secondary line, a field's label |
 | `BODY` | 13 | Body text, button captions (feathers' own size) |
-| `CARD_TITLE` | 14 | A card's title |
-| `HEADING` | 15 | A column's name, a panel's heading, an icon |
-| `APP_TITLE` | 18 | The app's name at the top of its sidebar or page |
-| `DETAIL_TITLE` | 18 | The title of the one thing a detail modal shows |
+| `ITEM_TITLE` | 14 | The title of one item among many: a card's, a list row's |
+| `HEADING` | 15 | A panel's or a group's heading, an icon |
+| `TITLE` | 18 | The title of a whole page or view: an app's name over its page, the one thing a detail modal shows |
 
 ### Spacing, corners, strokes and extents
 
@@ -708,12 +707,12 @@ Icons are `Icon` variants, glyphs from the embedded Lucide font (`src/assets/luc
 and they take the text color a button gives its caption, so hover and disabled repaint them. The text font has no icon
 glyphs, so anything that is not an `Icon` shows as a box or a question mark.
 
-The variants (the Lucide name in brackets where it differs): `Archive`, `ArchiveRestore`, `Bell`, `Board` (kanban), `Bot`,
-`Calendar`, `Check`, `CheckCheck`, `ChevronDown`, `ChevronRight`, `ChevronUp`, `Circle`, `CircleAlert`, `CircleCheck`, `CircleX`, `Comment`
-(message-square), `Copy`, `Ellipsis`, `Eye`, `ExternalLink`, `Factory`, `Filter`, `Fit` (scan), `Flag`, `Footprints`, `Graph` (network), `Help` (circle-help),
-`Handshake`, `History`, `Info`, `Inspect` (panel-right-open), `LogIn`, `Map`, `Monitor`, `Moon`, `Pencil`, `Plus`,
-`PullRequest` (git-pull-request), `Refresh` (refresh-cw), `Release` (lock-open), `Search`, `Send`, `Settings`,
-`Shield`, `Signpost`, `Stop` (ban), `Sun`, `TriangleAlert`, `Undo` (undo-2), `User`, `Wifi`, `WifiOff`, `X`.
+The variants, each the Lucide glyph's name in upper camel case (`git-pull-request` is `GitPullRequest`): `Archive`,
+`ArchiveRestore`, `Ban`, `Bell`, `Bot`, `Calendar`, `Check`, `CheckCheck`, `ChevronDown`, `ChevronRight`, `ChevronUp`,
+`Circle`, `CircleAlert`, `CircleCheck`, `CircleHelp`, `CircleX`, `Copy`, `Ellipsis`, `ExternalLink`, `Eye`, `Factory`,
+`Filter`, `Flag`, `Footprints`, `GitPullRequest`, `Handshake`, `History`, `Info`, `Kanban`, `LockOpen`, `LogIn`,
+`Map`, `MessageSquare`, `Monitor`, `Moon`, `Network`, `PanelRightOpen`, `Pencil`, `Plus`, `RefreshCw`, `Scan`,
+`Search`, `Send`, `Settings`, `Shield`, `Signpost`, `Sun`, `TriangleAlert`, `Undo2`, `User`, `Wifi`, `WifiOff`, `X`.
 The list in `src/icons.rs` is the one to trust.
 
 Adding an icon is one variant and its codepoint in `Icon::glyph`, taken from the same font file's glyph names (its
@@ -727,16 +726,16 @@ click to it, even though it draws on top (TRAIL-776). Every overlay takes its la
 
 | `layer::` | Value | What sits there |
 | --- | --- | --- |
-| `BOARD` | 0 | An app's main surface and its header (named for Lookout's board) |
-| `CONNECT` | 1 | The shell's connect panel along the bottom while not live |
+| `PAGE` | 0 | An app's page, the surface that fills the window, and its header |
+| `BAR` | 1 | A bar along an edge of the window, over the page (the Trailhead shell's connect bar while not live) |
 | `SIDEBAR_EDGE` | 1 | The sidebar's drag edge, half over the page beside it |
-| `INSPECTOR` | 2 | A side panel down the right |
+| `SIDE_PANEL` | 2 | A panel down the right of the window, over the page |
 | `SWITCH` | 5 | The cover a window holding several apps draws over the app area while it switches apps (the Trailhead shell's) |
 | `MODAL` | 10 | Every form and dialog, over a backdrop covering the window |
 | `MENU` | 20 | Menu and dropdown popups, over whatever opened them |
 | `HINT` | 30 | The hint over a hovered control, over everything |
 
-The order is: the app's main surface at the bottom, panels above it, the shell's cover while it switches apps, then
+The order is: the app's page at the bottom, bars and panels above it, the shell's cover while it switches apps, then
 modals, menus and hints on top. The kit's
 own modal, menu, dropdown and hint widgets already set theirs.
 
@@ -947,7 +946,7 @@ fn spawn_page(mut commands: Commands, mut lines: ResMut<Lines>) {
             },
         ))
         .id();
-    commands.queue_spawn_scene(text("Lines", size::APP_TITLE)).insert(ChildOf(page));
+    commands.queue_spawn_scene(text("Lines", size::TITLE)).insert(ChildOf(page));
     commands.spawn((
         Node { flex_direction: FlexDirection::Column, row_gap: px(space::ROWS), ..default() },
         LinesBody,

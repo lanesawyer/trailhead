@@ -239,7 +239,7 @@ pub(crate) fn style_select_captions(
 
 /// The size feathers sets a select's caption at, which its cut is measured by. A test ties it to feathers' own
 /// constant.
-const CAPTION_SIZE: Size = size::CARD_TITLE;
+const CAPTION_SIZE: Size = size::ITEM_TITLE;
 
 /// A select's caption, cut to the room its button leaves it. Feathers writes the chosen row's whole words into the
 /// caption's `Text` each time a row is selected, so this keeps what it last saw there (`full`) and what it left
@@ -707,7 +707,7 @@ mod tests {
         settle(&mut app);
         let names = vec!["a".to_string(), "b".into(), "c".into()];
         app.world_mut().run_system_once(move |mut edit: SelectEdit| edit.set(select, &names, Some(0))).unwrap();
-        // The select goes before its new rows have spawned, as the board does when the page changes.
+        // The select goes before its new rows have spawned, as a page's header does when the page changes.
         app.world_mut().entity_mut(select).despawn();
         settle(&mut app);
         let world = app.world_mut();
@@ -739,13 +739,13 @@ mod tests {
         let select = app
             .world_mut()
             .commands()
-            .spawn_scene(select_iconed(options.clone(), vec![Icon::Comment, Icon::Help], Some(0), 2))
+            .spawn_scene(select_iconed(options.clone(), vec![Icon::MessageSquare, Icon::CircleHelp], Some(0), 2))
             .id();
         settle(&mut app);
-        assert_eq!(button_texts(&mut app)[..2], [Icon::Comment.glyph(), "Note"]);
+        assert_eq!(button_texts(&mut app)[..2], [Icon::MessageSquare.glyph(), "Note"]);
         app.world_mut().run_system_once(move |mut edit: SelectEdit| edit.set(select, &options, Some(1))).unwrap();
         settle(&mut app);
-        assert_eq!(button_texts(&mut app)[..2], [Icon::Help.glyph(), "Question"]);
+        assert_eq!(button_texts(&mut app)[..2], [Icon::CircleHelp.glyph(), "Question"]);
         assert_eq!(row_icon_tones(&mut app), vec![token::TEXT, token::TEXT]);
         // New words and tones reach a kept row's caption and its icon alike.
         let renamed = vec!["Idea".to_string(), "Question".to_string()];

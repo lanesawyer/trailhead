@@ -104,7 +104,7 @@ fn spawn_page(mut commands: Commands) {
         ..beside_rail()
     };
     let page = commands.spawn((Name::new("notes"), NotesPage, BesideRail, Surface::Window, node)).id();
-    commands.spawn_scene(text("Notes", size::APP_TITLE)).insert(ChildOf(page));
+    commands.spawn_scene(text("Notes", size::TITLE)).insert(ChildOf(page));
     commands.spawn_scene(text_dim("An app standing in beside the shell's chrome", size::BODY)).insert(ChildOf(page));
 }
 
@@ -142,7 +142,7 @@ fn spawn_trails(mut commands: Commands) {
         ..beside_rail()
     };
     let page = commands.spawn((Name::new("trails"), TrailsPage, BesideRail, Surface::Window, node)).id();
-    commands.spawn_scene(text("Trails", size::APP_TITLE)).insert(ChildOf(page));
+    commands.spawn_scene(text("Trails", size::TITLE)).insert(ChildOf(page));
     let badges = commands.spawn_scene(row()).insert(ChildOf(page)).id();
     for (label, tone) in [("Open", token::STATUS_OK), ("Steep", token::STATUS_WARN), ("Closed", token::STATUS_DANGER)] {
         commands.spawn_scene(badge(label, None, Some(tone))).insert(ChildOf(badges));

@@ -192,9 +192,7 @@ fn spawn_page(mut commands: Commands, filter: Res<ProjectsFilter>, mut rows: Res
     let head = commands
         .spawn((Node { align_items: AlignItems::Center, column_gap: px(space::CONTROLS), ..default() }, ChildOf(panel)))
         .id();
-    commands
-        .queue_spawn_scene(bsn! { @text("Projects", size::APP_TITLE) Node { flex_grow: 1.0 } })
-        .insert(ChildOf(head));
+    commands.queue_spawn_scene(bsn! { @text("Projects", size::TITLE) Node { flex_grow: 1.0 } }).insert(ChildOf(head));
     let search = spawn_search_field(&mut commands, "Search projects");
     commands.entity(search.field).insert(ProjectsSearch);
     commands.entity(search.entry).insert(ChildOf(head));

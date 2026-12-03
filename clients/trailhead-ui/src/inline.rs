@@ -1,6 +1,6 @@
 //! Text and choices edited where they are read: click, change, and save, or put it back.
 //!
-//! [`inline_text`] is a text (a task's title, its description) that turns into a text input when clicked, typing at
+//! [`inline_text`] is a text (a title, a description) that turns into a text input when clicked, typing at
 //! the text's own size and lined up with it, so starting an edit moves nothing. Under the input are Save and Cancel.
 //! One line also saves on Enter; several lines take Enter as a new line. Esc cancels either. Clicking away leaves the
 //! edit open: with a Save button there, saving on blur would be a surprise, and throwing the words away worse. A value
@@ -808,13 +808,13 @@ mod tests {
     #[test]
     fn the_input_types_at_the_size_of_the_text_it_stands_in_for() {
         let mut app = app();
-        app.world_mut().commands().spawn_scene(inline_text_sized("Fix the board", "", 1.0, size::DETAIL_TITLE));
+        app.world_mut().commands().spawn_scene(inline_text_sized("Fix the board", "", 1.0, size::TITLE));
         settle(&mut app);
         let world = app.world_mut();
         let input = world.query_filtered::<&TextFont, With<InlineInput>>().single(world).unwrap().font_size;
         let shown = world.query::<(&Part, &TextFont)>().iter(world).find(|(p, _)| **p == Part::Value).unwrap().1;
         assert_eq!(input, shown.font_size);
-        assert_eq!(input, FontSize::from(size::DETAIL_TITLE));
+        assert_eq!(input, FontSize::from(size::TITLE));
     }
 
     #[test]

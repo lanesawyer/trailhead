@@ -1,10 +1,10 @@
 //! Areas that scroll: [`ScrollBoth`] (both ways, with Shift turning the wheel sideways) and [`ScrollDown`] (down only,
-//! nested in one that scrolls across, such as the board's columns inside the board). Ported in part from
+//! nested in one that scrolls across, such as the columns of a board inside it). Ported in part from
 //! bevy-data-explorer's `widgets/scroll.rs`.
 //!
 //! One observer routes every wheel turn. It starts from what the pointer is over and walks up its parents for the
 //! nearest [`ScrollDown`] and the nearest [`ScrollBoth`], then splits the turn between them: down to the column,
-//! across (a touchpad swipe, or Shift + wheel) to the board. Each area handling the event as it bubbled didn't work:
+//! across (a touchpad swipe, or Shift + wheel) to the board of columns. Each area handling the event as it bubbled didn't work:
 //! the event names the entity it was fired on, not the ancestor it has reached, so the board never saw its own
 //! (TRAIL-836).
 //!
