@@ -701,11 +701,7 @@ mod tests {
         daemon.fail_runs_midway(1, "connection lost");
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let err = daemon
-            .run(
-                &SandboxId("s1".into()),
-                RunRequest { credential, ..crate::fixtures::run_request(key) },
-                tx,
-            )
+            .run(&SandboxId("s1".into()), RunRequest { credential, ..crate::fixtures::run_request(key) }, tx)
             .await
             .unwrap_err();
         assert!(err.to_string().contains("connection lost"), "{err}");
