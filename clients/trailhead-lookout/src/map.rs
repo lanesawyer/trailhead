@@ -359,6 +359,10 @@ pub(crate) struct MapPanel;
 #[derive(Component)]
 struct ModeToggle;
 
+/// The row of controls at the map's top right: the peak's project filter (while the peak is shown), then the toggle.
+#[derive(Component)]
+pub(crate) struct MapTools;
+
 /// The flat map's layer of agents' tokens.
 #[derive(Component)]
 struct TokenLayer;
@@ -388,14 +392,16 @@ fn spawn_panel(mut commands: Commands) {
         position_type: PositionType::Absolute,
         top: px(space::PANEL_INSET),
         right: px(space::PANEL_INSET),
+        align_items: AlignItems::Center,
+        column_gap: px(space::CONTROLS),
         ..default()
     };
+    let tools = commands.spawn((corner, MapTools, ZIndex(TOKEN_Z + 1), Name::new("map tools"), ChildOf(panel))).id();
     let options = MapMode::ALL.iter().map(|m| (m.label().to_string(), None)).collect();
-    commands.spawn_scene(button_group(options, Some(0))).insert((ModeToggle, Name::new("map mode"))).insert((
-        corner,
-        ZIndex(TOKEN_Z + 1),
-        ChildOf(panel),
-    ));
+    commands
+        .spawn_scene(button_group(options, Some(0)))
+        .insert((ModeToggle, Name::new("map mode")))
+        .insert(ChildOf(tools));
 }
 
 /// The toggle picks the peak or the flat map.

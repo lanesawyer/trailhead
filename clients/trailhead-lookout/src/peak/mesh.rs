@@ -1,0 +1,252 @@
+//! The scene's low-poly shapes, built in code: every one flat-shaded (three vertices to a triangle, one normal to a
+//! facet), with only positions and normals, so any of them can be merged with any other into one mesh.
+
+use bevy::asset::RenderAssetUsages;
+use bevy::math::{Quat, Vec2, Vec3};
+use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
+
+use super::range::RangePeak;
+use super::terrain::{Band, Facets};
+
+/// Triangles gathered for one mesh.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Solid {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+}
+
+impl Solid {
+    /// A triangle, wound counter-clockwise seen from the side it faces.
+    pub fn triangle(&mut self, [a, b, c]: [Vec3; 3]) {
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        for p in [a, b, c] {
+            self.positions.push(p.to_array());
+            self.normals.push(normal.to_array());
+        }
+    }
+
+    /// A cone of `sides` facets standing on `base`, `radius` across its foot and `height` tall, its foot closed.
+    pub fn cone(&mut self, base: Vec3, radius: f32, height: f32, sides: u32, turn: f32) {
+        let tip = base + Vec3::Y * height;
+        let rim = ring(base, radius, sides, turn);
+        for i in 0..rim.len() {
+            let (a, b) = (rim[i], rim[(i + 1) % rim.len()]);
+            self.triangle([b, a, tip]);
+            self.triangle([a, b, base]);
+        }
+    }
+
+    /// A gem of `sides` facets round its middle: a cone up and a shorter one down, from `middle`.
+    pub fn gem(&mut self, middle: Vec3, radius: f32, up: f32, down: f32, sides: u32, turn: f32) {
+        let rim = ring(middle, radius, sides, turn);
+        let (top, bottom) = (middle + Vec3::Y * up, middle - Vec3::Y * down);
+        for i in 0..rim.len() {
+            let (a, b) = (rim[i], rim[(i + 1) % rim.len()]);
+            self.triangle([b, a, top]);
+            self.triangle([a, b, bottom]);
+        }
+    }
+
+    /// A box from `low` to `high`, its sides square to the axes, turned by `turn` about the up axis through its foot.
+    pub fn cuboid(&mut self, low: Vec3, high: Vec3, turn: f32) {
+        let foot = Vec3::new((low.x + high.x) / 2.0, low.y, (low.z + high.z) / 2.0);
+        let spin = Quat::from_rotation_y(turn);
+        let at = |x: f32, y: f32, z: f32| foot + spin * (Vec3::new(x, y, z) - foot);
+        let (x0, y0, z0, x1, y1, z1) = (low.x, low.y, low.z, high.x, high.y, high.z);
+        let quads = [
+            [at(x0, y1, z0), at(x0, y1, z1), at(x1, y1, z1), at(x1, y1, z0)],
+            [at(x0, y0, z1), at(x1, y0, z1), at(x1, y1, z1), at(x0, y1, z1)],
+            [at(x1, y0, z0), at(x0, y0, z0), at(x0, y1, z0), at(x1, y1, z0)],
+            [at(x1, y0, z1), at(x1, y0, z0), at(x1, y1, z0), at(x1, y1, z1)],
+            [at(x0, y0, z0), at(x0, y0, z1), at(x0, y1, z1), at(x0, y1, z0)],
+        ];
+        for [a, b, c, d] in quads {
+            self.triangle([a, b, c]);
+            self.triangle([a, c, d]);
+        }
+    }
+
+    pub fn mesh(self) -> Mesh {
+        let indices = (0..self.positions.len() as u32).collect();
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+            .with_inserted_indices(Indices::U32(indices))
+    }
+}
+
+/// `sides` points round `middle` on the level, `radius` out, the first at `turn` radians.
+fn ring(middle: Vec3, radius: f32, sides: u32, turn: f32) -> Vec<Vec3> {
+    (0..sides)
+        .map(|i| {
+            let a = turn + i as f32 * std::f32::consts::TAU / sides as f32;
+            middle + Vec3::new(a.cos(), 0.0, a.sin()) * radius
+        })
+        .collect()
+}
+
+/// The facets of one band, as a mesh of their own, so each band wears its token's material.
+pub fn band(facets: &Facets, band: Band) -> Mesh {
+    let mut solid = Solid::default();
+    for (i, b) in facets.bands.iter().enumerate() {
+        if *b == band {
+            solid.positions.extend_from_slice(&facets.positions[3 * i..3 * i + 3]);
+            solid.normals.extend_from_slice(&facets.normals[3 * i..3 * i + 3]);
+        }
+    }
+    solid.mesh()
+}
+
+/// How far above the ground a ribbon is drawn, so it doesn't flicker into the facets.
+const LIFT: f32 = 0.05;
+
+/// A ribbon `width` across along `points`, lying on the ground `height` gives under it: a trail on a peak, or a path
+/// across the valley.
+pub fn ribbon(points: &[Vec3], width: f32, height: impl Fn(Vec2) -> f32) -> Mesh {
+    let mut solid = Solid::default();
+    let mut edges: Vec<[Vec3; 2]> = Vec::with_capacity(points.len());
+    for (i, p) in points.iter().enumerate() {
+        let ahead = points[(i + 1).min(points.len() - 1)] - points[i.saturating_sub(1)];
+        let side = Vec3::new(-ahead.z, 0.0, ahead.x).normalize_or_zero() * width / 2.0;
+        edges.push([*p - side, *p + side].map(|e| {
+            let ground = height(Vec2::new(e.x, e.z)).max(p.y);
+            Vec3::new(e.x, ground + LIFT, e.z)
+        }));
+    }
+    for w in edges.windows(2) {
+        let ([a, b], [c, d]) = (w[0], w[1]);
+        solid.triangle([a, b, c]);
+        solid.triangle([b, d, c]);
+    }
+    // Lit as if level, so a trail reads as one even line however the slope under it turns.
+    solid.normals.fill([0.0, 1.0, 0.0]);
+    solid.mesh()
+}
+
+/// A project's trail, in its peak's own frame.
+pub fn trail(peak: &RangePeak) -> Mesh {
+    ribbon(peak.trail.points(), TRAIL_WIDTH, |p| peak.peak.height_at(p))
+}
+
+pub const TRAIL_WIDTH: f32 = 0.16;
+
+/// How tall a hiker stands, to the top of its head.
+pub const HIKER_HEIGHT: f32 = 1.05;
+
+/// A hiker: a body like a cloak, a pack on its back, and a head, standing on the origin.
+pub fn hiker() -> Mesh {
+    let mut solid = Solid::default();
+    solid.cone(Vec3::ZERO, 0.3, 0.82, 6, 0.0);
+    solid.gem(Vec3::Y * 0.86, 0.17, 0.19, 0.1, 6, 0.3);
+    solid.cuboid(Vec3::new(-0.16, 0.3, -0.32), Vec3::new(0.16, 0.66, -0.12), 0.0);
+    solid.mesh()
+}
+
+/// A cairn: a few stones stacked, each smaller and a little turned from the one under it.
+pub fn cairn() -> Mesh {
+    let mut solid = Solid::default();
+    let mut at = 0.0;
+    for (i, size) in [0.34_f32, 0.27, 0.21, 0.15].into_iter().enumerate() {
+        let tall = size * 0.62;
+        solid.gem(Vec3::Y * (at + tall * 0.45), size, tall * 0.55, tall * 0.45, 5, i as f32 * 0.9);
+        at += tall;
+    }
+    solid.mesh()
+}
+
+/// The gate: two posts and a beam over the trail, `span` apart, facing along z.
+pub fn gate(span: f32) -> Mesh {
+    let mut solid = Solid::default();
+    let (post, high) = (0.09, 1.25);
+    for x in [-span / 2.0, span / 2.0] {
+        solid.cuboid(Vec3::new(x - post, 0.0, -post), Vec3::new(x + post, high, post), 0.0);
+    }
+    solid.cuboid(Vec3::new(-span / 2.0 - 0.22, high, -0.1), Vec3::new(span / 2.0 + 0.22, high + 0.16, 0.1), 0.0);
+    solid.mesh()
+}
+
+/// A flagpole standing on the origin.
+pub fn pole() -> Mesh {
+    let mut solid = Solid::default();
+    solid.cuboid(Vec3::new(-0.04, 0.0, -0.04), Vec3::new(0.04, FLAG_TOP, 0.04), 0.0);
+    solid.mesh()
+}
+
+/// How tall the summit's flagpole stands.
+pub const FLAG_TOP: f32 = 1.5;
+
+/// The flag on its pole, flying along +x, seen from both sides.
+pub fn flag() -> Mesh {
+    let mut solid = Solid::default();
+    let (top, low, out) = (FLAG_TOP, FLAG_TOP - 0.5, 0.75);
+    let [a, b, c] = [Vec3::new(0.0, top, 0.0), Vec3::new(0.0, low, 0.0), Vec3::new(out, (top + low) / 2.0, 0.08)];
+    solid.triangle([a, b, c]);
+    solid.triangle([a, c, b]);
+    solid.mesh()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn solid_of(build: impl FnOnce(&mut Solid)) -> Solid {
+        let mut solid = Solid::default();
+        build(&mut solid);
+        solid
+    }
+
+    #[test]
+    fn every_shape_is_whole_triangles_with_unit_normals() {
+        let shapes = [
+            solid_of(|s| s.cone(Vec3::ZERO, 1.0, 2.0, 6, 0.0)),
+            solid_of(|s| s.gem(Vec3::ZERO, 1.0, 1.0, 0.5, 5, 0.3)),
+            solid_of(|s| s.cuboid(Vec3::ZERO, Vec3::ONE, 0.7)),
+        ];
+        for solid in shapes {
+            assert_eq!(solid.positions.len() % 3, 0);
+            assert_eq!(solid.positions.len(), solid.normals.len());
+            for n in &solid.normals {
+                assert!((Vec3::from_array(*n).length() - 1.0).abs() < 1e-4);
+            }
+        }
+    }
+
+    #[test]
+    fn a_cones_sides_face_out_and_its_foot_faces_down() {
+        let solid = solid_of(|s| s.cone(Vec3::ZERO, 1.0, 2.0, 6, 0.0));
+        for (i, n) in solid.normals.iter().enumerate().step_by(3) {
+            let n = Vec3::from_array(*n);
+            let middle = (Vec3::from_array(solid.positions[i])
+                + Vec3::from_array(solid.positions[i + 1])
+                + Vec3::from_array(solid.positions[i + 2]))
+                / 3.0;
+            let out = Vec3::new(middle.x, 0.0, middle.z);
+            assert!(n.dot(out) > 0.0 || n.y < -0.99, "facet {i} faces in: {n}");
+        }
+    }
+
+    #[test]
+    fn a_boxs_faces_face_out() {
+        let solid = solid_of(|s| s.cuboid(Vec3::ZERO, Vec3::ONE, 0.0));
+        let centre = Vec3::splat(0.5);
+        for i in (0..solid.positions.len()).step_by(3) {
+            let n = Vec3::from_array(solid.normals[i]);
+            let p = Vec3::from_array(solid.positions[i]);
+            assert!(n.dot(p - centre) > 0.0, "facet at {p} faces in: {n}");
+        }
+    }
+
+    #[test]
+    fn a_ribbon_lies_on_the_ground_under_it() {
+        let points: Vec<Vec3> = (0..10).map(|i| Vec3::new(i as f32, 0.0, 0.0)).collect();
+        let mesh = ribbon(&points, 0.2, |p| p.x * 0.1);
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("positions")
+        };
+        assert_eq!(positions.len(), 9 * 6);
+        for p in positions {
+            assert!((p[1] - (p[0] * 0.1 + LIFT)).abs() < 1e-4, "{p:?} lies on the ground");
+        }
+    }
+}

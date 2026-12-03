@@ -17,10 +17,9 @@ use trailhead_lookout::graph::OpenGraph;
 use trailhead_lookout::graph::edit::{NodeAct, NodeEdit};
 use trailhead_lookout::inspector::{OpenComposer, Selection, Subject};
 use trailhead_lookout::logs::{LogItem, LogUpdate};
-use trailhead_lookout::peak::MapMode;
 use trailhead_lookout::peak::orbit::Orbit;
-use trailhead_lookout::peak::place;
-use trailhead_lookout::peak::terrain::{Peak, SEED, Trail};
+use trailhead_lookout::peak::projects::{FilterMenu, ProjectChoices, Shown};
+use trailhead_lookout::peak::{Framing, HikerOf, MapMode};
 use trailhead_lookout::pictures::{OpenFolds, PictureBytes, WantsPicture};
 use trailhead_lookout::settings::{FACTORY_SETTINGS, LOGS_SETTINGS};
 use trailhead_shell::connection::{Api, Connection};
@@ -51,9 +50,13 @@ fn task(id: &str, key: &str, title: &str, status: &str, priority: i64) -> Value 
 
 /// Two projects, and tasks in every status: subtasks, a grade, holders, a question, a handoff, a blocker and a PR.
 fn snapshot() -> Snapshot {
+    let repo = |r: &str| json!({"factory": {"repo": r}});
     let projects = vec![
-        project_json(json!({"id": "p1", "key": "TRAIL", "name": "Trailhead"})),
+        project_json(json!({"id": "p1", "key": "TRAIL", "name": "Trailhead", "metadata": repo("o/trailhead")})),
         project_json(json!({"id": "p2", "key": "OPS", "name": "Operations"})),
+        project_json(json!({"id": "p3", "key": "BDE", "name": "Bevy Data Explorer", "metadata": repo("o/bde")})),
+        project_json(json!({"id": "p4", "key": "HYF", "name": "Haunt Your Friends", "metadata": repo("o/hyf")})),
+        project_json(json!({"id": "p5", "key": "SHOP", "name": "Shopping"})),
     ];
     let mut tasks = vec![
         task("t1", "TRAIL-1", "Draw every view to a PNG with no window", "open", 1),
@@ -132,8 +135,8 @@ fn factory() -> FactoryItem {
     FactoryItem(FactoryUpdate::Snapshot(vec![RepoSnapshot { repo: "o/r".into(), snapshot }]))
 }
 
-/// Runs in every phase, so the hikers stand at five heights on the peak: the snapshot's tasks, and OPS-1 in a second
-/// repo.
+/// Runs in every phase, so the hikers stand at five heights on TRAIL's peak, two of them in one phase, and a run on
+/// each of three other projects' peaks: the snapshot's tasks, and OPS-1 in a second repo.
 fn climbing() -> FactoryItem {
     let run = |task: &str, phase| RunStatus {
         task: TaskKey(task.into()),
@@ -163,7 +166,10 @@ fn climbing() -> FactoryItem {
         run("TRAIL-2", RunPhase::Preparing { cold: false }),
         run("TRAIL-7", RunPhase::Agent),
         run("TRAIL-3", RunPhase::Checks),
+        run("TRAIL-4", RunPhase::Checks),
         run("TRAIL-6", RunPhase::Reviewing),
+        run("BDE-12", RunPhase::Agent),
+        run("HYF-4", RunPhase::Publishing),
     ];
     let ops = vec![run("OPS-1", RunPhase::Publishing)];
     FactoryItem(FactoryUpdate::Snapshot(vec![
@@ -172,12 +178,18 @@ fn climbing() -> FactoryItem {
     ]))
 }
 
-/// The peak from a fixed place on its orbit, with the clock it turns by stopped, so the picture is the same each run.
-fn look_from(shot: &mut ShotApp, orbit: Orbit) {
+/// The range from a fixed place on its orbit, `closer` times as far back as its framing stands, with the clock it
+/// turns by stopped, so the picture is the same each run.
+fn look_from(shot: &mut ShotApp, yaw: f32, pitch: f32, closer: f32) {
+    settle(shot);
     shot.world_mut().resource_mut::<Time<Virtual>>().pause();
-    *shot.world_mut().resource_mut::<Orbit>() = orbit;
+    let distance = shot.world().resource::<Framing>().0.distance * closer;
+    *shot.world_mut().resource_mut::<Orbit>() = Orbit::new(yaw, pitch, distance);
     settle(shot);
 }
+
+/// Where the range is looked at from first.
+const FIRST: (f32, f32) = (0.3, 0.36);
 
 fn close_modals(shot: &mut ShotApp) {
     let world = shot.world_mut();
@@ -283,11 +295,11 @@ fn shots() {
     save(&mut shot, "map");
     shot.set_text_size(TextSize::DEFAULT);
 
-    // The peak, with a hiker for each run, by night and by day, and from higher up round the far side, where the
-    // peak hides some of them and their labels.
+    // The range, a peak for each project the factory works, with a hiker for each run, by night and by day, and from
+    // higher up round the far side, where the peaks hide some of them and their labels.
     shot.world_mut().write_message(climbing());
     shot.world_mut().resource_mut::<NextState<MapMode>>().set(MapMode::Peak);
-    look_from(&mut shot, Orbit::new(0.92, 0.42, 27.0));
+    look_from(&mut shot, FIRST.0, FIRST.1, 1.0);
     save(&mut shot, "peak");
     // At 150% the labels still sit by their hikers: the scene keeps its size, the labels are placed in UI pixels.
     shot.set_text_size(TextSize::nearest(150));
@@ -296,8 +308,39 @@ fn shots() {
     shot.set_theme(ShotTheme::Light);
     save(&mut shot, "peak");
     shot.set_theme(ShotTheme::Dark);
-    look_from(&mut shot, Orbit::new(3.6, 0.7, 22.0));
+    look_from(&mut shot, 3.6, 0.7, 0.8);
     save(&mut shot, "peak-above");
+    // Close on TRAIL's trail, its hikers lined up by phase under the cairns.
+    let trail = shot.world().resource::<Shown>().range.peak("TRAIL").map(|p| p.spot.center).unwrap();
+    look_at_peak(&mut shot, trail);
+    save(&mut shot, "peak-trail");
+
+    // The filter open, Operations and Haunt Your Friends hidden: the range closes up round the rest.
+    for key in ["OPS", "HYF"] {
+        shot.world_mut().resource_mut::<ProjectChoices>().0.insert(key.into(), false);
+    }
+    look_from(&mut shot, FIRST.0, FIRST.1, 1.0);
+    let button = {
+        let world = shot.world_mut();
+        let root = world.query_filtered::<Entity, With<FilterMenu>>().single(world).expect("the filter");
+        world.get::<Children>(root).unwrap()[0]
+    };
+    shot.world_mut().trigger(MenuEvent { source: button, action: MenuAction::Toggle });
+    settle(&mut shot);
+    save(&mut shot, "peak-filtered");
+    shot.world_mut().trigger(MenuEvent { source: button, action: MenuAction::CloseAll });
+    settle(&mut shot);
+}
+
+const CLOSE_PITCH: f32 = 0.3;
+
+/// The camera brought close to one peak, its summit in the middle.
+fn look_at_peak(shot: &mut ShotApp, center: Vec2) {
+    let mut framing = *shot.world().resource::<Framing>();
+    framing.0.look_at = Vec3::new(center.x, framing.0.look_at.y, center.y);
+    shot.world_mut().insert_resource(framing);
+    *shot.world_mut().resource_mut::<Orbit>() = Orbit::new(0.15, CLOSE_PITCH, 26.0);
+    settle(shot);
 }
 
 /// A plan: a parent and its subtasks, a chain into a diamond, one finished, one waiting on a task outside the plan,
@@ -460,11 +503,15 @@ fn press_and_release(shot: &mut ShotApp, at: Vec2, drag: Vec2) {
     }
 }
 
-/// Where a run in `phase` stands on screen, through the peak's camera.
-fn on_screen(shot: &mut ShotApp, phase: RunPhase) -> Vec2 {
-    let trail = Trail::new(&Peak::new(SEED));
-    let hiker = trail.at(place::distance(phase)) + Vec3::Y * 0.3;
+/// Where `key`'s hiker stands on screen, through the range's camera.
+fn on_screen(shot: &mut ShotApp, key: &str) -> Vec2 {
     let world = shot.world_mut();
+    let hiker = world
+        .query::<(&HikerOf, &GlobalTransform)>()
+        .iter(world)
+        .find(|(h, _)| h.0 == key)
+        .map(|(_, at)| at.translation() + Vec3::Y * 0.4)
+        .expect("a hiker for the run");
     let (camera, eye) =
         world.query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>().single(world).expect("the peak's camera");
     camera.world_to_viewport(eye, hiker).expect("the hiker is in view")
@@ -483,19 +530,25 @@ fn clicking_a_hiker_opens_its_task_and_dragging_turns_the_camera() {
     fill(&mut shot, snapshot());
     shot.world_mut().write_message(climbing());
     go(&mut shot, View::Map);
-    look_from(&mut shot, Orbit::new(0.92, 0.42, 27.0));
-    let hiker = on_screen(&mut shot, RunPhase::Checks);
+    let close = |shot: &mut ShotApp| {
+        settle(shot);
+        shot.world_mut().resource_mut::<Time<Virtual>>().pause();
+        let trail = shot.world().resource::<Shown>().range.peak("TRAIL").map(|p| p.spot.center).unwrap();
+        look_at_peak(shot, trail);
+    };
+    close(&mut shot);
+    let hiker = on_screen(&mut shot, "TRAIL-6");
 
     press_and_release(&mut shot, hiker, Vec2::new(0.0, 60.0));
     assert_eq!(shot.world().resource::<Selection>().0, None, "a drag opens nothing");
-    assert_ne!(shot.world().resource::<Orbit>().pitch, 0.42, "and tips the camera");
+    assert_ne!(shot.world().resource::<Orbit>().pitch, CLOSE_PITCH, "and tips the camera");
 
-    look_from(&mut shot, Orbit::new(0.92, 0.42, 27.0));
+    close(&mut shot);
     press_and_release(&mut shot, hiker, Vec2::ZERO);
-    assert_eq!(shot.world().resource::<Selection>().0, Some(Subject::Task(sid("t3"))), "TRAIL-3 is open");
+    assert_eq!(shot.world().resource::<Selection>().0, Some(Subject::Task(sid("t6"))), "TRAIL-6 is open");
 
     // Its modal now covers the peak: a click on another hiker lands on the modal, not on the hiker under it.
-    let other = on_screen(&mut shot, RunPhase::Agent);
+    let other = on_screen(&mut shot, "TRAIL-7");
     press_and_release(&mut shot, other, Vec2::ZERO);
     assert_ne!(shot.world().resource::<Selection>().0, Some(Subject::Task(sid("t7"))), "the UI on top wins");
     shot.world_mut().resource_mut::<Selection>().0 = None;

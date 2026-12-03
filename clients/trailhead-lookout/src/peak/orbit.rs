@@ -1,4 +1,4 @@
-//! The camera's orbit round the peak: where it is, how a drag and the wheel move it, and the slow turn while nobody
+//! The camera's orbit round the range: where it is, how a drag and the wheel move it, and the slow turn while nobody
 //! touches it. Plain state, moved by the scene's observers and tested without a window.
 
 use std::f32::consts::{PI, TAU};
@@ -33,7 +33,7 @@ impl Orbit {
     pub const MIN_PITCH: f32 = 0.08;
     pub const MAX_PITCH: f32 = 1.25;
     pub const MIN_DISTANCE: f32 = 9.0;
-    pub const MAX_DISTANCE: f32 = 48.0;
+    pub const MAX_DISTANCE: f32 = 160.0;
 
     /// Where it starts: three quarters on to the trail's face, a little above it.
     pub fn new(yaw: f32, pitch: f32, distance: f32) -> Self {
@@ -44,6 +44,11 @@ impl Orbit {
             touched: None,
             held: false,
         }
+    }
+
+    /// Stands back `distance` to take in what it looks at, as when the range shown changes.
+    pub fn frame(&mut self, distance: f32) {
+        self.distance = distance.clamp(Self::MIN_DISTANCE, Self::MAX_DISTANCE);
     }
 
     /// A button pressed (or let go) on the scene: the turn holds while it is down.

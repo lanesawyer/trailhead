@@ -70,6 +70,9 @@ pub mod token {
     pub const PEAK_GROUND: Token = Token::new("lookout.peak.ground");
     pub const PEAK_ROCK: Token = Token::new("lookout.peak.rock");
     pub const PEAK_SNOW: Token = Token::new("lookout.peak.snow");
+    /// The stones of the cairns beside a trail, and the posts of its gate and flag: paler than the rock they stand
+    /// on, so they read against it.
+    pub const PEAK_CAIRN: Token = Token::new("lookout.peak.cairn");
 }
 
 /// The background token of a status column.
@@ -216,6 +219,7 @@ pub fn paint(theme: &mut Theme) {
     theme.paint_both(&token::PEAK_GROUND, Color::oklch(0.40, 0.06, 165.0), Color::oklch(0.66, 0.10, 140.0));
     theme.paint_both(&token::PEAK_ROCK, Color::oklch(0.52, 0.035, 265.0), Color::oklch(0.64, 0.03, 60.0));
     theme.paint_both(&token::PEAK_SNOW, Color::oklch(0.90, 0.035, 250.0), Color::oklch(0.97, 0.012, 240.0));
+    theme.paint_both(&token::PEAK_CAIRN, Color::oklch(0.74, 0.02, 80.0), Color::oklch(0.86, 0.025, 80.0));
 }
 
 #[cfg(test)]

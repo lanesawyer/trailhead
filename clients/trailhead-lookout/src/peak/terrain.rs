@@ -1,20 +1,26 @@
-//! The peak and its trail as plain geometry, with no window: a heightfield on a triangular lattice, its facets, and a
-//! switchback trail on its face from the foot to the summit.
+//! A peak and its trail as plain geometry, with no window: a heightfield on a triangular lattice, its facets, and a
+//! switchback trail on its face from the foot to the summit. Each peak is grown from a seed, which also picks how tall
+//! it stands, how its flanks flare and how rough they are, so peaks grown from different seeds look different and a
+//! seed always grows the same one. A peak is in its own frame, its summit over the origin; the range
+//! ([`super::range`]) places them.
 
 use bevy::math::{Vec2, Vec3};
 
-/// The seed the one peak is grown from.
+/// A seed to grow a peak from, for tests and pictures.
 pub const SEED: u32 = 1163;
 /// Lattice steps from the summit to the rim.
 const RINGS: i32 = 16;
 /// How far the foot is from the summit, in world units.
 pub const RADIUS: f32 = 10.0;
-/// How high the summit stands.
+/// How high a summit of middling height stands; each seed's stands between [`SHORTEST`] and [`TALLEST`] of it.
 pub const HEIGHT: f32 = 7.5;
-/// How fast the slope flattens toward the foot: above 1 the flanks flare out.
-const FLARE: f32 = 1.6;
-/// How far the noise lifts or sinks the flanks, as a share of the height; under [`FLARE`], so the summit stays highest.
-const ROUGHNESS: f32 = 0.6;
+const SHORTEST: f32 = 0.78;
+const TALLEST: f32 = 1.3;
+/// How fast the slope flattens toward the foot, from one seed to another: above 1 the flanks flare out.
+const FLARE: (f32, f32) = (1.35, 1.85);
+/// How far the noise lifts or sinks the flanks, as a share of the height, from one seed to another; under the flare,
+/// so the summit stays highest.
+const ROUGHNESS: (f32, f32) = (0.4, 0.75);
 /// Bumps across the peak, roughly.
 const NOISE_SCALE: f32 = 0.16;
 
@@ -26,7 +32,8 @@ pub enum Band {
     Snow,
 }
 
-/// A band from a facet's height as a share of the summit's, and how upright its normal is (1 is flat).
+/// A band from a facet's height as a share of [`HEIGHT`] (so a taller peak wears more snow), and how upright its normal
+/// is (1 is flat).
 pub fn band(height: f32, upright: f32) -> Band {
     if height > 0.7 && upright > 0.45 {
         Band::Snow
@@ -65,6 +72,8 @@ impl Facets {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peak {
     heights: Vec<f32>,
+    height: f32,
+    flare: f32,
 }
 
 const SIDE: i32 = 2 * RINGS + 1;
@@ -84,17 +93,34 @@ fn plan(q: i32, r: i32) -> Vec2 {
     Vec2::new(CELL * (q as f32 + r as f32 * 0.5), CELL * r as f32 * HALF_ROOT_3)
 }
 
+/// A number in `0..=1` drawn from `seed` for one of a peak's traits, the same each time.
+pub fn trait_of(seed: u32, which: i32) -> f32 {
+    (hash(seed, which, -7919) + 1.0) / 2.0
+}
+
+fn between((low, high): (f32, f32), t: f32) -> f32 {
+    low + (high - low) * t
+}
+
 impl Peak {
     pub fn new(seed: u32) -> Self {
+        let height = HEIGHT * between((SHORTEST, TALLEST), trait_of(seed, 1));
+        let flare = between(FLARE, trait_of(seed, 2));
+        let roughness = between(ROUGHNESS, trait_of(seed, 3));
         let mut heights = vec![0.0; (SIDE * SIDE) as usize];
         for q in -RINGS..=RINGS {
             for r in -RINGS..=RINGS {
                 if inside(q, r) {
-                    heights[index(q, r)] = shape(seed, plan(q, r));
+                    heights[index(q, r)] = shape(seed, plan(q, r), height, flare, roughness);
                 }
             }
         }
-        Peak { heights }
+        Peak { heights, height, flare }
+    }
+
+    /// How high its summit stands.
+    pub fn height(&self) -> f32 {
+        self.height
     }
 
     fn at(&self, q: i32, r: i32) -> f32 {
@@ -159,11 +185,24 @@ impl Peak {
 
 /// The smooth shape the lattice samples: a peak falling to the foot, roughened by noise that fades at the summit and
 /// the foot.
-fn shape(seed: u32, p: Vec2) -> f32 {
+fn shape(seed: u32, p: Vec2, height: f32, flare: f32, roughness: f32) -> f32 {
     let t = (p.length() / RADIUS).clamp(0.0, 1.0);
-    let base = (1.0 - t).powf(FLARE);
+    let base = (1.0 - t).powf(flare).max(shoulder(seed, p, flare));
     let noise = fbm(seed, p * NOISE_SCALE);
-    (HEIGHT * (base + ROUGHNESS * noise * t * (1.0 - t))).max(0.0)
+    (height * (base + roughness * noise * t * (1.0 - t))).max(0.0)
+}
+
+/// How high a lower summit stands, as a share of the peak's, from one seed to another.
+const SHOULDER: (f32, f32) = (0.42, 0.7);
+
+/// A lower summit off to one side or behind, away from the face the trail climbs (toward +z), as a share of the
+/// peak's height: what makes one peak's outline unlike another's.
+fn shoulder(seed: u32, p: Vec2, flare: f32) -> f32 {
+    let back = 1.5 * std::f32::consts::PI + (trait_of(seed, 5) * 2.0 - 1.0) * 1.2;
+    let middle = Vec2::from_angle(back) * RADIUS * between((0.35, 0.5), trait_of(seed, 6));
+    let reach = RADIUS * 0.48;
+    let t = (p.distance(middle) / reach).clamp(0.0, 1.0);
+    between(SHOULDER, trait_of(seed, 7)) * (1.0 - t).powf(flare * 0.8)
 }
 
 /// A number in `-1..=1` for a lattice corner of the noise.
@@ -208,8 +247,9 @@ const FOOT: f32 = 0.92;
 const LEGS: f32 = 7.0;
 /// How far a switchback swings round the peak at the foot, in radians; it narrows toward the summit.
 const SWING: f32 = 0.55;
-/// The bearing of the face the trail climbs, in radians from +x toward +z.
-pub const FACE: f32 = 1.1;
+/// The bearing of the face a lone peak's trail climbs, in radians from +x toward +z: toward +z, where the camera looks
+/// from.
+pub const FACE: f32 = std::f32::consts::FRAC_PI_2;
 /// Plan steps along the trail: fine enough that the line between them stays on the facets.
 const TRAIL_STEPS: usize = 600;
 
@@ -222,14 +262,15 @@ pub struct Trail {
 impl Trail {
     /// Each step climbs about as much as the last: the reach from the summit is where the peak's shape, without its
     /// noise, stands at an even share of the height, so a hiker's height says how far its run has got.
-    pub fn new(peak: &Peak) -> Self {
-        let foot = (1.0 - FOOT).powf(FLARE);
+    pub fn new(peak: &Peak, face: f32) -> Self {
+        let flare = peak.flare;
+        let foot = (1.0 - FOOT).powf(flare);
         let points = (0..=TRAIL_STEPS)
             .map(|i| {
                 let t = i as f32 / TRAIL_STEPS as f32;
                 let share = foot + (1.0 - foot) * t;
-                let reach = RADIUS * (1.0 - share.powf(1.0 / FLARE));
-                let bearing = FACE + SWING * (1.0 - t) * (LEGS * std::f32::consts::PI * t).sin();
+                let reach = RADIUS * (1.0 - share.powf(1.0 / flare));
+                let bearing = face + SWING * (1.0 - t) * (LEGS * std::f32::consts::PI * t).sin();
                 peak.point(Vec2::new(reach * bearing.cos(), reach * bearing.sin()))
             })
             .collect();
@@ -277,9 +318,9 @@ mod tests {
         let peak = Peak::new(SEED);
         let facets = peak.facets();
         let summit = peak.summit();
-        assert!((summit.y - HEIGHT).abs() < 1e-4);
+        assert!((summit.y - peak.height()).abs() < 1e-4);
         for p in &facets.positions {
-            assert!((0.0..=HEIGHT).contains(&p[1]), "{p:?} is out of bounds");
+            assert!((0.0..=peak.height()).contains(&p[1]), "{p:?} is out of bounds");
             if Vec2::new(p[0], p[2]).length() > 0.1 {
                 assert!(p[1] < summit.y, "{p:?} is as high as the summit");
             }
@@ -288,6 +329,19 @@ mod tests {
         for i in 0..36 {
             let angle = i as f32 * std::f32::consts::TAU / 36.0;
             assert_eq!(peak.height_at(Vec2::from_angle(angle) * RADIUS * 1.16), 0.0);
+        }
+    }
+
+    #[test]
+    fn seeds_grow_peaks_of_different_heights_within_bounds() {
+        let heights: Vec<f32> = (0..40).map(|s| Peak::new(s).height()).collect();
+        assert!(heights.iter().all(|h| (HEIGHT * SHORTEST..=HEIGHT * TALLEST).contains(h)), "{heights:?}");
+        let (low, high) = heights.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
+        assert!(high - low > HEIGHT * 0.3, "they differ: {low}..{high}");
+        for seed in 0..12 {
+            let trail = Trail::new(&Peak::new(seed), FACE);
+            let tenths: Vec<f32> = (0..=10).map(|i| trail.at(i as f32 / 10.0).y).collect();
+            assert!(tenths.windows(2).all(|w| w[1] > w[0]), "seed {seed} climbs all the way: {tenths:?}");
         }
     }
 
@@ -313,7 +367,7 @@ mod tests {
     #[test]
     fn the_trail_climbs_from_the_foot_to_the_summit() {
         let peak = Peak::new(SEED);
-        let trail = Trail::new(&peak);
+        let trail = Trail::new(&peak, FACE);
         assert!(trail.at(0.0).y < HEIGHT * 0.1, "it starts near the foot: {}", trail.at(0.0));
         assert!(trail.at(1.0).distance(peak.summit()) < 1e-3, "it ends at the summit");
         let tenths: Vec<f32> = (0..=10).map(|i| trail.at(i as f32 / 10.0).y).collect();
@@ -325,7 +379,7 @@ mod tests {
 
     #[test]
     fn the_trail_switches_back_rather_than_going_straight_up() {
-        let trail = Trail::new(&Peak::new(SEED));
+        let trail = Trail::new(&Peak::new(SEED), FACE);
         let bearing = |p: Vec3| p.z.atan2(p.x) - FACE;
         let turns = trail.points().windows(3).filter(|w| {
             let (a, b, c) = (bearing(w[0]), bearing(w[1]), bearing(w[2]));

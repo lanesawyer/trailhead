@@ -1,46 +1,50 @@
-//! The trail map as a 3D peak (`docs/factory/ui.md#views`, the spike of TRAIL-1163): one low-poly, flat-shaded peak
-//! grown from a fixed seed, a switchback trail wound up its face in the accent, and a hiker on it for each live run,
-//! as high as its run's phase has got, labelled with its task's key. The camera turns slowly round the peak while
-//! nobody touches it; a drag orbits and the wheel zooms. Clicking a hiker opens its task.
+//! The trail map as a 3D mountain range (`docs/factory/ui.md#views`): a low-poly, flat-shaded peak for each project
+//! shown, grown from a seed made from its key, each with a switchback trail wound up its face in the accent and
+//! milestones beside it where each phase of a run begins; a hiker on its project's trail for each live run, as high as
+//! its run's phase has got, labelled with its task; each peak labelled with its project. A filter over the map shows
+//! or hides projects. The camera turns slowly round the range while nobody touches it; a drag orbits and the wheel
+//! zooms. Clicking a hiker opens its task.
 //!
-//! The geometry ([`terrain`]), where a run stands ([`place`]) and the orbit ([`orbit`]) are plain functions and
-//! state, tested without a window. Drawing is here: on entering [`MapMode::Peak`] the scene is spawned (a 3D camera
-//! under the shell's UI camera, a light, the peak, the ground, the trail and the hikers' root), on leaving it is
-//! despawned, and in between it is updated in place.
+//! The geometry ([`terrain`], [`range`], [`mesh`]), where a run stands ([`place`]), which projects are shown
+//! ([`projects`]) and the orbit ([`orbit`]) are plain functions and state, tested without a window. Drawing is here
+//! and in [`climb`] and [`labels`]: on entering [`MapMode::Peak`] the scene is spawned (a 3D camera under the shell's
+//! UI camera, a light, the ground and the roots the peaks and hikers stand under), on leaving it is despawned, and in
+//! between it is updated in place: hiding a project despawns its peak and moves the others along.
 //!
 //! The 3D camera renders first (order `-1`), clearing to the sky; the shell's UI camera draws over it without
 //! clearing while the peak is shown, so the window's UI stays on top and the sky shows wherever no node is drawn. The
 //! map's panel lets the pointer through to the meshes under it ([`Pickable`] that doesn't block), and takes the drags
 //! and wheel that land on it, not on a node above it, for the orbit.
 
+mod climb;
+mod labels;
+pub mod mesh;
 pub mod orbit;
 pub mod place;
+pub mod projects;
+pub mod range;
 pub mod terrain;
 
-use bevy::asset::RenderAssetUsages;
 use bevy::camera::{RenderTarget, Viewport};
-use bevy::mesh::{ConeAnchor, ConeMeshBuilder, Indices, PrimitiveTopology};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::picking::mesh_picking::{MeshPickingCamera, MeshPickingPlugin, MeshPickingSettings};
 use bevy::prelude::*;
 use bevy::render::view::{DebandDither, Tonemapping};
 use bevy::window::RequestRedraw;
-use trailhead_model::Task;
-use trailhead_shell::mirror::Mirrored;
 use trailhead_ui::{Appearance, DRAG_THRESHOLD, ThemeColors};
 
 use crate::board::View;
-use crate::factory::Run;
-use crate::inspector::{Selection, Subject};
 use crate::map::MapPanel;
-use crate::widgets::{Keyed, Surface, size, space, text_toned, token};
+use crate::widgets::{Token, token};
 
 use orbit::Orbit;
-use place::Hiker;
-use terrain::{Band, Facets, Peak, Trail};
+use projects::{ProjectChoices, Shown};
+use range::Frame;
 
-/// How the trail map is drawn: the 3D peak, or the flat map of camps and waypoints it is replacing, kept until the
-/// peak shows everything the flat map does (TRAIL-1164..1170).
+pub use climb::{HikerOf, PeakOf};
+
+/// How the trail map is drawn: the 3D range, or the flat map of camps and waypoints it is replacing, kept until the
+/// range shows everything the flat map does (TRAIL-1164..1170).
 #[derive(SubStates, Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 #[source(View = View::Map)]
 pub enum MapMode {
@@ -60,18 +64,11 @@ impl MapMode {
     }
 }
 
-/// What the camera looks at: a little up the peak, so the summit sits above the middle.
-const LOOK_AT: Vec3 = Vec3::new(0.0, terrain::HEIGHT * 0.32, 0.0);
-/// How far above the facets the trail is drawn, so it doesn't flicker into them.
-const TRAIL_LIFT: f32 = 0.05;
-const TRAIL_WIDTH: f32 = 0.12;
-/// A hiker: a small cone standing on the trail.
-const HIKER_RADIUS: f32 = 0.24;
-const HIKER_HEIGHT: f32 = 0.75;
-/// The flat ground round the foot reaches this many radii out, and fades into the sky from the first distance to the
-/// second, so its edge never shows.
-const GROUND_REACH: f32 = 12.0;
-const HAZE: (f32, f32) = (45.0, 110.0);
+/// The valley floor reaches this far from the middle of the range, far enough that the haze hides its edge.
+const GROUND_REACH: f32 = 600.0;
+/// The haze starts and thickens to the sky's color at these multiples of the camera's framing distance, so the far
+/// peaks fade a little and the ground's edge never shows.
+const HAZE: (f32, f32) = (1.1, 3.2);
 /// The light, by night and by day, in lux, and the sky's share of it in the shadows.
 const MOONLIGHT: f32 = 2_800.0;
 const SUNLIGHT: f32 = 9_000.0;
@@ -79,174 +76,162 @@ const NIGHT_AMBIENT: f32 = 380.0;
 const DAY_AMBIENT: f32 = 700.0;
 /// How brightly a hiker glows in its own color, as a headlamp would.
 const HIKER_GLOW: f32 = 0.6;
+/// How brightly the flag on a summit glows, so the accent reads by night.
+const FLAG_GLOW: f32 = 0.35;
 
-/// The orbit the camera starts on: three quarters on to the trail's face, a little above the foot.
-fn first_orbit() -> Orbit {
-    Orbit::new(std::f32::consts::FRAC_PI_2 - terrain::FACE + 0.45, 0.42, 27.0)
-}
+/// The orbit the camera starts on: a little round from straight on to the trails' faces, a little above the feet;
+/// how far back it stands is the range's framing.
+const FIRST_YAW: f32 = 0.3;
+const FIRST_PITCH: f32 = 0.36;
 
 impl Default for Orbit {
     fn default() -> Self {
-        first_orbit()
+        Orbit::new(FIRST_YAW, FIRST_PITCH, Orbit::MIN_DISTANCE)
     }
 }
 
-/// Draws the trail map as the peak while in [`MapMode::Peak`].
+/// Draws the trail map as the range while in [`MapMode::Peak`].
 pub struct PeakUiPlugin;
 
 impl Plugin for PeakUiPlugin {
     fn build(&self, app: &mut App) {
         // Mesh picking is a backend of Bevy's picking: where the app picks (the window, not a headless test), the
-        // peak's meshes are picked too.
+        // range's meshes are picked too.
         if app.is_plugin_added::<bevy::picking::PickingPlugin>() && !app.is_plugin_added::<MeshPickingPlugin>() {
             app.add_plugins(MeshPickingPlugin);
         }
-        // Only the peak's meshes, seen through its camera, are picked: never a mesh some other view draws.
+        // Only the range's meshes, seen through its camera, are picked: never a mesh some other view draws.
         app.insert_resource(MeshPickingSettings { require_markers: true, ..default() })
             .add_sub_state::<MapMode>()
             .init_resource::<Orbit>()
+            .init_resource::<Framing>()
+            .init_resource::<ProjectChoices>()
+            .init_resource::<Shown>()
+            .init_resource::<climb::MilestoneHover>()
+            .add_systems(Startup, projects::load_choices)
             .add_systems(OnEnter(MapMode::Peak), spawn_scene)
             .add_systems(OnExit(MapMode::Peak), despawn_scene)
             .add_observer(on_press)
             .add_observer(on_release)
             .add_observer(on_drag)
             .add_observer(on_scroll)
+            .add_observer(projects::on_toggle)
             .add_systems(
                 Update,
-                (fit_camera, turn_camera, paint_scene, sync_hikers, sync_labels, place_labels)
+                (
+                    (fit_camera, projects::pick, frame_camera, turn_camera, paint_scene).chain(),
+                    (climb::sync_peaks, climb::sync_hikers, projects::sync_filter).chain(),
+                    (labels::sync_labels, labels::write_words, labels::place_labels).chain(),
+                )
                     .chain()
                     .run_if(in_state(MapMode::Peak)),
             );
     }
 }
 
-/// Everything the peak spawned, despawned when it goes.
+/// Everything the range spawned, despawned when it goes.
 #[derive(Component)]
-struct PeakPart;
+pub(crate) struct PeakPart;
 
-/// The peak's 3D camera.
+/// The range's 3D camera.
 #[derive(Component)]
 struct PeakCamera;
 
 #[derive(Component)]
 struct PeakLight;
 
-/// The root the hikers stand under.
-#[derive(Component)]
-struct HikerRoot;
+/// Where the camera looks and how far back it stands by default, from the range shown.
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct Framing(pub Frame);
 
-/// A hiker, for its task.
-#[derive(Component)]
-struct HikerOf(String);
+impl Default for Framing {
+    fn default() -> Self {
+        Framing(range::Range::default().frame())
+    }
+}
 
-/// A hiker's label, for its task.
-#[derive(Component)]
-struct LabelOf(String);
+/// A material the scene paints from a token, and how brightly it glows in its own color.
+struct Paint {
+    tone: Token,
+    handle: Handle<StandardMaterial>,
+    glow: f32,
+}
 
-/// The layer over the scene the labels are placed in.
-#[derive(Component)]
-struct LabelLayer;
+/// The materials and shapes the scene draws with, made once when it appears.
+struct Look {
+    ground: Handle<StandardMaterial>,
+    rock: Handle<StandardMaterial>,
+    snow: Handle<StandardMaterial>,
+    trail: Handle<StandardMaterial>,
+    hiker: Handle<StandardMaterial>,
+    stone: Handle<StandardMaterial>,
+    flag: Handle<StandardMaterial>,
+    hiker_mesh: Handle<Mesh>,
+    cairn_mesh: Handle<Mesh>,
+    gate_mesh: Handle<Mesh>,
+    pole_mesh: Handle<Mesh>,
+    flag_mesh: Handle<Mesh>,
+}
 
-/// What the scene keeps while it is shown: its shape, for the labels to tell what it hides, and its materials, each
-/// with the token it is painted in.
+/// What the scene keeps while it is shown: its materials, each with the token it is painted in, and its shapes.
 #[derive(Resource)]
 struct Scene3d {
-    peak: Peak,
-    trail: Trail,
-    materials: Vec<(crate::widgets::Token, Handle<StandardMaterial>)>,
-    hiker_mesh: Handle<Mesh>,
-    hiker_material: Handle<StandardMaterial>,
-    /// How the shell's camera cleared before the peak took the background, to put back.
+    paints: Vec<Paint>,
+    look: Look,
+    /// How the shell's camera cleared before the range took the background, to put back.
     ui_clear: ClearColorConfig,
     /// Whether a press on the scene has become a drag, so its release opens no hiker.
     dragged: bool,
 }
 
-fn mesh(positions: Vec<[f32; 3]>, normals: Vec<[f32; 3]>, indices: Vec<u32>) -> Mesh {
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_indices(Indices::U32(indices))
-}
-
-/// The facets of one band, as a mesh of their own, so each band wears its token's material.
-fn band_mesh(facets: &Facets, band: Band) -> Mesh {
-    let (mut positions, mut normals, mut indices) = (Vec::new(), Vec::new(), Vec::new());
-    for (i, b) in facets.bands.iter().enumerate() {
-        if *b == band {
-            for k in 3 * i..3 * i + 3 {
-                indices.push(positions.len() as u32);
-                positions.push(facets.positions[k]);
-                normals.push(facets.normals[k]);
-            }
-        }
-    }
-    mesh(positions, normals, indices)
-}
-
-/// The trail as a thin ribbon lying on the facets.
-fn trail_mesh(peak: &Peak, trail: &Trail) -> Mesh {
-    let points = trail.points();
-    let (mut positions, mut indices) = (Vec::new(), Vec::new());
-    for (i, p) in points.iter().enumerate() {
-        let ahead = points[(i + 1).min(points.len() - 1)] - points[i.saturating_sub(1)];
-        let side = Vec3::new(-ahead.z, 0.0, ahead.x).normalize_or_zero() * TRAIL_WIDTH / 2.0;
-        for edge in [*p - side, *p + side] {
-            let ground = peak.height_at(Vec2::new(edge.x, edge.z)).max(p.y);
-            positions.push([edge.x, ground + TRAIL_LIFT, edge.z]);
-        }
-        if i > 0 {
-            let at = 2 * i as u32;
-            indices.extend([at - 2, at - 1, at, at - 1, at + 1, at]);
-        }
-    }
-    let normals = vec![[0.0, 1.0, 0.0]; positions.len()];
-    mesh(positions, normals, indices)
+/// Makes the scene's materials, each painted from its token by [`paint_scene`].
+fn materials(materials: &mut Assets<StandardMaterial>) -> (Vec<Paint>, [Handle<StandardMaterial>; 7]) {
+    let mut paints = Vec::new();
+    let mut make = |tone: Token, glow: f32, unlit: bool| {
+        let handle = materials.add(StandardMaterial {
+            perceptual_roughness: 1.0,
+            reflectance: 0.1,
+            unlit,
+            double_sided: false,
+            ..default()
+        });
+        paints.push(Paint { tone, handle: handle.clone(), glow });
+        handle
+    };
+    let handles = [
+        make(token::PEAK_GROUND, 0.0, false),
+        make(token::PEAK_ROCK, 0.0, false),
+        make(token::PEAK_SNOW, 0.0, false),
+        make(token::FILL_ACCENT, 0.0, true),
+        make(token::AGENT, HIKER_GLOW, false),
+        make(token::PEAK_CAIRN, 0.0, false),
+        make(token::FILL_ACCENT, FLAG_GLOW, false),
+    ];
+    (paints, handles)
 }
 
 fn spawn_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut store: ResMut<Assets<StandardMaterial>>,
     mut ui_camera: Query<&mut Camera, With<Camera2d>>,
 ) {
-    let peak = Peak::new(terrain::SEED);
-    let trail = Trail::new(&peak);
-    let facets = peak.facets();
-    let mut lit = |unlit: bool| {
-        materials.add(StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.1, unlit, ..default() })
-    };
-    let bands = [(Band::Ground, token::PEAK_GROUND), (Band::Rock, token::PEAK_ROCK), (Band::Snow, token::PEAK_SNOW)];
-    let mut painted = Vec::new();
-    for (band, tone) in bands {
-        let material = lit(false);
-        let facets = Mesh3d(meshes.add(band_mesh(&facets, band)));
-        commands.spawn((facets, MeshMaterial3d(material.clone()), Pickable::default(), PeakPart));
-        painted.push((tone, material));
-    }
-    // The ground under the foot is the foothills' own color, so the two meet without a seam.
-    let ground = Circle::new(terrain::RADIUS * GROUND_REACH);
+    let (paints, [ground, rock, snow, trail, hiker, stone, flag]) = materials(&mut store);
     commands.spawn((
-        Mesh3d(meshes.add(ground)),
-        MeshMaterial3d(painted[0].1.clone()),
+        Mesh3d(meshes.add(Circle::new(GROUND_REACH))),
+        MeshMaterial3d(ground.clone()),
         Pickable::default(),
         Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
             .with_translation(Vec3::NEG_Y * 0.01),
         PeakPart,
     ));
-    let trail_material = lit(true);
-    commands.spawn((Mesh3d(meshes.add(trail_mesh(&peak, &trail))), MeshMaterial3d(trail_material.clone()), PeakPart));
-    painted.push((token::FILL_ACCENT, trail_material));
-    let hiker_material = lit(false);
-    painted.push((token::AGENT, hiker_material.clone()));
-
     commands.spawn((
         Camera3d::default(),
         Camera { order: -1, ..default() },
         Tonemapping::None,
         DebandDither::Disabled,
         AmbientLight::default(),
-        DistanceFog { falloff: FogFalloff::Linear { start: HAZE.0, end: HAZE.1 }, ..default() },
+        DistanceFog { falloff: FogFalloff::Linear { start: 0.0, end: 1.0 }, ..default() },
         MeshPickingCamera,
         PeakCamera,
         PeakPart,
@@ -257,22 +242,28 @@ fn spawn_scene(
         PeakLight,
         PeakPart,
     ));
-    commands.spawn((Transform::default(), Visibility::default(), HikerRoot, PeakPart));
+    commands.spawn((Transform::default(), Visibility::default(), climb::RangeRoot, PeakPart));
+    commands.spawn((Transform::default(), Visibility::default(), climb::HikerRoot, PeakPart));
 
     let mut ui_clear = ClearColorConfig::Default;
     for mut camera in &mut ui_camera {
         ui_clear = std::mem::replace(&mut camera.clear_color, ClearColorConfig::None);
     }
-    let hiker = ConeMeshBuilder::new(HIKER_RADIUS, HIKER_HEIGHT, 6).anchor(ConeAnchor::Base);
-    commands.insert_resource(Scene3d {
-        peak,
+    let look = Look {
+        ground,
+        rock,
+        snow,
         trail,
-        materials: painted,
-        hiker_mesh: meshes.add(hiker),
-        hiker_material,
-        ui_clear,
-        dragged: false,
-    });
+        hiker,
+        stone,
+        flag,
+        hiker_mesh: meshes.add(mesh::hiker()),
+        cairn_mesh: meshes.add(mesh::cairn()),
+        gate_mesh: meshes.add(mesh::gate(climb::GATE_SPAN)),
+        pole_mesh: meshes.add(mesh::pole()),
+        flag_mesh: meshes.add(mesh::flag()),
+    };
+    commands.insert_resource(Scene3d { paints, look, ui_clear, dragged: false });
 }
 
 fn despawn_scene(
@@ -282,7 +273,7 @@ fn despawn_scene(
     mut ui_camera: Query<&mut Camera, With<Camera2d>>,
 ) {
     for part in &parts {
-        commands.entity(part).despawn();
+        commands.entity(part).try_despawn();
     }
     if let Some(scene) = scene {
         for mut camera in &mut ui_camera {
@@ -293,7 +284,7 @@ fn despawn_scene(
 }
 
 /// Keeps the 3D camera drawing where the UI camera does (the window, or a shot's image) and only in the map's panel,
-/// so the peak stands in the middle of what is left beside the sidebar.
+/// so the range stands in the middle of what is left beside the sidebar.
 fn fit_camera(
     ui_camera: Query<Ref<RenderTarget>, (With<Camera2d>, Without<PeakCamera>)>,
     mut camera: Query<(Entity, &mut Camera, Ref<PeakCamera>), Without<Camera2d>>,
@@ -319,11 +310,37 @@ fn fit_camera(
     }
 }
 
+/// Stands the camera back to take in the range when the peaks shown change, and sets the haze by how far back it
+/// is.
+fn frame_camera(
+    shown: Res<Shown>,
+    mut orbit: ResMut<Orbit>,
+    mut framing: ResMut<Framing>,
+    mut fog: Query<(&mut DistanceFog, Ref<PeakCamera>)>,
+    mut framed: Local<Option<Vec<String>>>,
+) {
+    let keys = shown.keys();
+    let fresh = fog.iter().any(|(_, marker)| marker.is_added());
+    if framed.as_ref() == Some(&keys) && !fresh {
+        return;
+    }
+    let frame = shown.range.frame();
+    if framed.as_ref() != Some(&keys) {
+        orbit.frame(frame.distance);
+        framing.0 = frame;
+    }
+    *framed = Some(keys);
+    for (mut haze, _) in &mut fog {
+        haze.falloff = FogFalloff::Linear { start: frame.distance * HAZE.0, end: frame.distance * HAZE.1 };
+    }
+}
+
 /// Turns the camera slowly while untouched, unless the desktop asks for less motion, and puts it where the orbit
 /// says. While it may turn it asks for every frame, since the window otherwise draws only on input.
 fn turn_camera(
     time: Res<Time>,
     appearance: Res<Appearance>,
+    framing: Res<Framing>,
     mut orbit: ResMut<Orbit>,
     mut camera: Query<&mut Transform, With<PeakCamera>>,
     mut redraw: MessageWriter<RequestRedraw>,
@@ -333,7 +350,7 @@ fn turn_camera(
         orbit.turn(time.delta_secs(), now);
         redraw.write(RequestRedraw);
     }
-    let wanted = orbit.transform(LOOK_AT);
+    let wanted = orbit.transform(framing.0.look_at);
     for mut transform in &mut camera {
         transform.set_if_neq(wanted);
     }
@@ -353,12 +370,10 @@ fn paint_scene(
     if !(fresh || colors.is_changed() || scene.is_added()) {
         return;
     }
-    for (tone, handle) in &scene.materials {
-        if let Some(mut material) = materials.get_mut(handle) {
-            material.base_color = colors.color(tone);
-            if *handle == scene.hiker_material {
-                material.emissive = colors.color(tone).to_linear() * HIKER_GLOW;
-            }
+    for paint in &scene.paints {
+        if let Some(mut material) = materials.get_mut(&paint.handle) {
+            material.base_color = colors.color(&paint.tone);
+            material.emissive = colors.color(&paint.tone).to_linear() * paint.glow;
         }
     }
     let (sun, ambient) = if appearance.is_dark() { (MOONLIGHT, NIGHT_AMBIENT) } else { (SUNLIGHT, DAY_AMBIENT) };
@@ -371,65 +386,6 @@ fn paint_scene(
         haze.color = colors.color(&token::PEAK_SKY);
         sky.color = colors.color(&token::PEAK_SKY);
         sky.brightness = ambient;
-    }
-}
-
-/// A run's hiker as drawn: where it stands.
-#[derive(Clone, PartialEq)]
-struct HikerModel {
-    at: Vec3,
-}
-
-/// Keeps a hiker on the trail for each live run, moved in place when its run changes phase.
-fn sync_hikers(
-    runs: Query<&Run>,
-    changed: Query<(), Changed<Run>>,
-    mut removed: RemovedComponents<Run>,
-    scene: Res<Scene3d>,
-    root: Query<Entity, With<HikerRoot>>,
-    mut commands: Commands,
-    mut drawn: Local<(Option<Entity>, Keyed<HikerModel>)>,
-) {
-    let Ok(root) = root.single() else { return };
-    let fresh = drawn.0 != Some(root);
-    if !(fresh || !changed.is_empty() || removed.read().count() > 0) {
-        return;
-    }
-    if fresh {
-        drawn.1.forget();
-        drawn.0 = Some(root);
-    }
-    let hikers = place::hikers(runs.iter().map(|r| (r.status.task.0.as_str(), r.status.phase)));
-    let models: Vec<(String, HikerModel)> =
-        hikers.into_iter().map(|Hiker { key, distance }| (key, HikerModel { at: scene.trail.at(distance) })).collect();
-    let (mesh, material) = (scene.hiker_mesh.clone(), scene.hiker_material.clone());
-    drawn.1.sync(
-        &mut commands,
-        &[(root, models)],
-        |c, key, h| {
-            let hiker = (Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Pickable::default());
-            c.spawn((hiker, Transform::from_translation(h.at), HikerOf(key.to_string()))).observe(open_hiker).id()
-        },
-        |c, e, h| {
-            c.entity(e).insert(Transform::from_translation(h.at));
-        },
-    );
-}
-
-/// A click on a hiker opens its task, unless the press became a drag that orbited the camera.
-fn open_hiker(
-    click: On<PointerClick>,
-    hikers: Query<&HikerOf>,
-    tasks: Query<&Mirrored<Task>>,
-    scene: Option<Res<Scene3d>>,
-    mut selection: ResMut<Selection>,
-) {
-    if click.button != PointerButton::Primary || scene.is_none_or(|s| s.dragged) {
-        return;
-    }
-    let Ok(HikerOf(key)) = hikers.get(click.entity) else { return };
-    if let Some(task) = tasks.iter().find(|t| t.0.key.as_str() == key) {
-        selection.0 = Some(Subject::Task(task.0.id.to_string()));
     }
 }
 
@@ -500,81 +456,6 @@ fn on_scroll(
     orbit.zoom(lines, time.elapsed_secs());
 }
 
-/// Keeps a label for each hiker in a layer over the map's panel; [`place_labels`] puts them by their hikers.
-fn sync_labels(
-    mut commands: Commands,
-    panel: Query<Entity, With<MapPanel>>,
-    hikers: Query<&HikerOf>,
-    layer: Query<Entity, With<LabelLayer>>,
-    mut drawn: Local<(Option<Entity>, Keyed<String>)>,
-) {
-    let Ok(panel) = panel.single() else { return };
-    let Ok(layer) = layer.single() else {
-        let fill =
-            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
-        commands.spawn((LabelLayer, PeakPart, fill, Pickable::IGNORE, ChildOf(panel)));
-        return;
-    };
-    if drawn.0 != Some(layer) {
-        drawn.1.forget();
-        drawn.0 = Some(layer);
-    }
-    let mut keys: Vec<(String, String)> = hikers.iter().map(|h| (h.0.clone(), h.0.clone())).collect();
-    keys.sort();
-    drawn.1.sync(
-        &mut commands,
-        &[(layer, keys)],
-        |c, _, key| {
-            let label = c.spawn_scene(text_toned(key.clone(), size::SMALL, token::TEXT)).insert(Pickable::IGNORE).id();
-            let node = Node {
-                position_type: PositionType::Absolute,
-                padding: UiRect::all(px(space::LABEL_INSET)),
-                ..default()
-            };
-            let chip = c.spawn((node, Surface::Floating, Pickable::IGNORE, Visibility::Hidden, LabelOf(key.clone())));
-            let chip = chip.id();
-            c.entity(label).insert(ChildOf(chip));
-            chip
-        },
-        |_, _, _| {},
-    );
-}
-
-/// Puts each label by its hiker, in UI pixels over the map's panel, hidden while its hiker is off screen or behind
-/// the peak.
-fn place_labels(
-    scene: Res<Scene3d>,
-    orbit: Res<Orbit>,
-    panel: Query<(&ComputedNode, &UiGlobalTransform), With<MapPanel>>,
-    camera: Query<&Camera, With<PeakCamera>>,
-    hikers: Query<(&HikerOf, &Transform)>,
-    mut labels: Query<(&LabelOf, &mut Node, &mut Visibility)>,
-) {
-    let (Ok((node, at)), Ok(camera)) = (panel.single(), camera.single()) else { return };
-    let eye = GlobalTransform::from(orbit.transform(LOOK_AT));
-    let to_ui = node.inverse_scale_factor();
-    let scale = camera.target_scaling_factor().unwrap_or(1.0);
-    let corner = at.translation - node.size / 2.0;
-    for (LabelOf(key), mut label, mut visibility) in &mut labels {
-        let Some((_, hiker)) = hikers.iter().find(|(h, _)| h.0 == *key) else { continue };
-        let top = hiker.translation + Vec3::Y * HIKER_HEIGHT;
-        let shown = camera.world_to_viewport(&eye, top).ok().map(|p| (p * scale - corner) * to_ui).filter(|p| {
-            let room = node.size * to_ui;
-            p.x >= 0.0 && p.y >= 0.0 && p.x < room.x && p.y < room.y && !scene.peak.hides(eye.translation(), top)
-        });
-        let Some(p) = shown else {
-            visibility.set_if_neq(Visibility::Hidden);
-            continue;
-        };
-        visibility.set_if_neq(Visibility::Inherited);
-        let (left, top) = (px(p.x + space::ROWS), px(p.y - space::GROUPS));
-        if label.left != left || label.top != top {
-            label.left = left;
-            label.top = top;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use bevy::camera::NormalizedRenderTarget;
@@ -582,8 +463,10 @@ mod tests {
     use bevy::picking::pointer::{Location, PointerId};
     use serde_json::json;
     use trailhead_shell::fixture::{self, sid};
+    use trailhead_shell::mirror::Mirrored;
 
     use super::*;
+    use crate::inspector::{Selection, Subject};
 
     fn pointer() -> bevy::picking::events::Pointer {
         let location = Location { target: NormalizedRenderTarget::None { width: 1, height: 1 }, position: Vec2::ZERO };
@@ -610,22 +493,28 @@ mod tests {
             .add_observer(on_press)
             .add_observer(on_release)
             .add_observer(on_drag);
-        let peak = Peak::new(terrain::SEED);
-        let trail = Trail::new(&peak);
-        app.insert_resource(Scene3d {
-            peak,
+        let (paints, [ground, rock, snow, trail, hiker, stone, flag]) =
+            materials(&mut Assets::<StandardMaterial>::default());
+        let look = Look {
+            ground,
+            rock,
+            snow,
             trail,
-            materials: Vec::new(),
+            hiker,
+            stone,
+            flag,
             hiker_mesh: Handle::default(),
-            hiker_material: Handle::default(),
-            ui_clear: ClearColorConfig::Default,
-            dragged: false,
-        });
+            cairn_mesh: Handle::default(),
+            gate_mesh: Handle::default(),
+            pole_mesh: Handle::default(),
+            flag_mesh: Handle::default(),
+        };
+        app.insert_resource(Scene3d { paints, look, ui_clear: ClearColorConfig::Default, dragged: false });
         let task = fixture::task(json!({"id": "t3", "key": "TRAIL-3", "title": "climb", "status": "in_progress"}));
         app.world_mut().spawn(Mirrored(task));
         let panel = app.world_mut().spawn(MapPanel).id();
         let toggle = app.world_mut().spawn(ChildOf(panel)).id();
-        let hiker = app.world_mut().spawn(HikerOf("TRAIL-3".into())).observe(open_hiker).id();
+        let hiker = app.world_mut().spawn(HikerOf("TRAIL-3".into())).observe(climb::open_hiker).id();
         Scene { app, panel, toggle, hiker }
     }
 
