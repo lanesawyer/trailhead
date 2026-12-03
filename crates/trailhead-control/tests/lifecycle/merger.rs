@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use trailhead_control::Outcome;
 use trailhead_factory::{
-    CiState, CodeHost, Commit, MergedBy, NewPr, Patch, PrRef, RateLimit, Role, RunOutcome, RunPatch, Status, Tracker,
+    CiState, CodeHost, Commit, MergedBy, NewPr, PrRef, RateLimit, Role, RunOutcome, Status, Tracker,
 };
 use trailhead_testkit::{Script, TrackerOp};
 
@@ -351,10 +351,7 @@ async fn pending_ci_is_not_reworked() {
 async fn failed_ci_parks_the_task_at_the_conflict_rework_cap() {
     let (r, queue) = queued_rig_with(SHADOW);
     let (key, pr) = reviewed(&r, &queue, 1, "docs/a.md").await;
-    r.tracker
-        .report(&key, trailhead_factory::RunPatch { conflict_reworks: Patch::Set(4), ..RunPatch::default() })
-        .await
-        .unwrap();
+    r.tracker.report(&key, trailhead_factory::RunPatch::conflict_reworks(4)).await.unwrap();
     r.codehost.set_ci(&pr, CiState::Failed { checks: vec!["test".into()] });
     r.factory.reconcile().await.unwrap();
     let task = r.tracker.task(&key);
@@ -372,10 +369,7 @@ async fn failed_ci_parks_the_task_at_the_conflict_rework_cap() {
 async fn an_answered_ci_park_is_reworked_with_the_base_merged_in() {
     let (r, queue) = queued_rig_with(SHADOW);
     let (key, pr) = reviewed(&r, &queue, 1, "docs/a.md").await;
-    r.tracker
-        .report(&key, trailhead_factory::RunPatch { conflict_reworks: Patch::Set(4), ..RunPatch::default() })
-        .await
-        .unwrap();
+    r.tracker.report(&key, trailhead_factory::RunPatch::conflict_reworks(4)).await.unwrap();
     r.codehost.set_ci(&pr, CiState::Failed { checks: vec!["test".into()] });
     r.factory.reconcile().await.unwrap();
     assert_eq!(r.tracker.task(&key).status, Status::NeedsInput);
@@ -481,9 +475,12 @@ async fn a_merge_whose_close_failed_is_closed_by_the_next_pass_as_the_mergers() 
 #[tokio::test]
 async fn switching_merge_mode_off_in_the_source_stops_the_merger_without_a_restart() {
     let (mut r, queue) = queued_rig_with(&merging());
-    let mode = Arc::new(std::sync::Mutex::new(Ok(trailhead_factory::MergeMode::On)));
+    let mode = Arc::new(std::sync::Mutex::new(Ok::<_, String>(trailhead_factory::MergeMode::On)));
     let source = mode.clone();
-    r.factory = r.factory.with_merge_mode_source(Box::new(move || source.lock().unwrap().clone()));
+    r.factory = r.factory.with_live_settings(Box::new(move || {
+        let merge_mode = source.lock().unwrap().clone()?;
+        Ok(trailhead_control::LiveSettings { merge_mode, restart_for: Vec::new() })
+    }));
     let (key, pr) = reviewed(&r, &queue, 1, "docs/a.md").await;
     r.codehost.set_ci(&pr, CiState::Passed);
     *mode.lock().unwrap() = Ok(trailhead_factory::MergeMode::Off);
@@ -1020,21 +1017,40 @@ async fn a_queued_update_is_forgotten_when_a_person_merges_the_pr() {
 async fn a_failed_in_flight_listing_keeps_the_merge_path_and_the_tick_still_returns() {
     let (r, queue) = queued_rig_with(&merging());
     let (key, pr) = reviewed(&r, &queue, 1, "docs/a.md").await;
+    // Lane's approval carried over a host-made update leaves a carried entry behind.
+    r.tracker.approve_as_human(&key);
+    r.codehost.set_behind(&pr, true);
+    r.codehost.set_ci(&pr, CiState::Passed);
+    r.factory.reconcile().await.unwrap();
+    r.codehost.set_ci(&pr, CiState::Pending);
+    r.factory.reconcile().await.unwrap();
+    assert!(r.factory.remembers_carried(&key));
+    // Behind again, and this time the host only queues the update.
     r.codehost.queue_updates(true);
     r.codehost.set_behind(&pr, true);
     r.codehost.set_ci(&pr, CiState::Passed);
     r.factory.reconcile().await.unwrap();
     assert!(r.factory.awaiting_branch_update(&key));
     assert!(r.factory.caches_pr_files(&key));
+    assert!(r.factory.remembers_carried(&key));
 
     // The listing is unknown, not empty: reconcile reports it, and the merger forgets nothing.
     r.tracker.fail_next("factory", TrackerOp::InFlight, 100);
     assert!(r.factory.reconcile().await.is_err());
     assert!(r.factory.awaiting_branch_update(&key), "a tracker error must not wipe the tracked update");
     assert!(r.factory.caches_pr_files(&key));
+    assert!(r.factory.remembers_carried(&key), "a tracker error must not wipe the carried verdict");
     r.factory.tick().await.unwrap();
     assert!(r.factory.awaiting_branch_update(&key));
     assert!(r.factory.caches_pr_files(&key));
+    assert!(r.factory.remembers_carried(&key));
+
+    // With the failure cleared, the next reconcile moves the merge path on: the update landed and CI passed.
+    r.tracker.fail_next("factory", TrackerOp::InFlight, 0);
+    r.codehost.set_behind(&pr, false);
+    r.factory.reconcile().await.unwrap();
+    assert!(r.codehost.prs()[0].merged, "the merge path went on once the listing worked");
+    assert!(!r.factory.awaiting_branch_update(&key));
 }
 
 #[tokio::test]
@@ -1404,6 +1420,15 @@ async fn a_failed_marker_write_re_parks_a_claimed_needs_input_task_merged_before
     r.factory.reconcile().await.unwrap();
     let task = r.tracker.task(&key);
     assert_eq!(task.status, Status::NeedsInput, "still parked, not closed as done");
+    assert_eq!(task.run.unapproved_merge, Some(true), "the second pass writes the marker");
+    assert_eq!(asked(&r), before + 2, "and asks once more");
+
+    // With the marker written, a third pass waits through `awaiting_done` rather than asking again.
+    r.tracker.lapse_lease(&key);
+    r.factory.reconcile().await.unwrap();
+    let task = r.tracker.task(&key);
+    assert_eq!(task.status, Status::NeedsInput);
+    assert_eq!(asked(&r), before + 2, "no further question once the marker is written");
 }
 
 /// TRAIL-1220: the stale check and the gates both ask whether an updated head still carries the verdict; the host is
