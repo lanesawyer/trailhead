@@ -6,12 +6,13 @@
 
 use bevy::prelude::*;
 
+use super::basecamp::lamp;
 use super::place::{self, Marker, Milestone};
 use super::projects::Shown;
 use super::range::RangePeak;
 use super::terrain::Band;
 use super::{Scene3d, mesh};
-use crate::widgets::Keyed;
+use crate::widgets::{Keyed, token};
 
 /// The root the peaks stand under.
 #[derive(Component)]
@@ -31,6 +32,8 @@ pub struct PointedAt(pub Option<(String, Vec3)>);
 
 /// How far the gate's posts stand apart, astride the trail.
 pub(super) const GATE_SPAN: f32 = 0.9;
+/// How brightly the gate's lantern lights the ground round it by night, in lumens.
+const GATE_LAMP: f32 = 6_000.0;
 /// How far beside the trail a cairn stands.
 const CAIRN_ASIDE: f32 = 0.5;
 
@@ -61,7 +64,8 @@ fn spawn_peak(commands: &mut Commands, meshes: &mut Assets<Mesh>, scene: &Scene3
     let root =
         commands.spawn((Transform::from_translation(at), Visibility::default(), PeakOf(peak.spot.key.clone()))).id();
     let facets = peak.peak.facets();
-    for (band, material) in [(Band::Ground, &look.ground), (Band::Rock, &look.rock), (Band::Snow, &look.snow)] {
+    let rock = look.rock(peak.spot.seed);
+    for (band, material) in [(Band::Ground, &look.ground), (Band::Rock, &rock), (Band::Snow, &look.snow)] {
         let facets = Mesh3d(meshes.add(mesh::band(&facets, band)));
         commands.spawn((facets, MeshMaterial3d(material.clone()), Pickable::default(), ChildOf(root)));
     }
@@ -73,10 +77,14 @@ fn spawn_peak(commands: &mut Commands, meshes: &mut Assets<Mesh>, scene: &Scene3
         marker.observe(hover_milestone).observe(leave_milestone);
         let shapes: &[(&Handle<Mesh>, &Handle<StandardMaterial>)] = match milestone.marker {
             Marker::Cairn => &[(&look.cairn_mesh, &look.stone)],
-            Marker::Gate => &[(&look.gate_mesh, &look.stone)],
+            Marker::Gate => &[(&look.gate_mesh, &look.stone), (&look.gate_lantern_mesh, &look.lantern)],
             Marker::Flag => &[(&look.pole_mesh, &look.stone), (&look.flag_mesh, &look.flag)],
         };
         let marker = marker.id();
+        if milestone.marker == Marker::Gate {
+            let light = lamp(mesh::gate_lantern_at(GATE_SPAN), GATE_LAMP, 2.5, token::PEAK_FIRE);
+            commands.spawn((light, ChildOf(marker)));
+        }
         for (shape, material) in shapes {
             let part = (Mesh3d((*shape).clone()), MeshMaterial3d((*material).clone()), Pickable::default());
             commands.spawn((part, ChildOf(marker)));

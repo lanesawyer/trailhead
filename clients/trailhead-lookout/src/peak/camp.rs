@@ -28,7 +28,7 @@ const CAMPS_APART: f32 = 3.0;
 /// How much room a campfire takes round it.
 const FIRE_ROOM: f32 = 0.5;
 /// How many points a path from a camp to a trail's foot is drawn with.
-const PATH_STEPS: usize = 40;
+const PATH_STEPS: usize = 60;
 
 /// How a tent looks, from its sandbox's state and its run's phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -194,24 +194,65 @@ fn place(range: &Range, camps: &mut [Camp]) {
     }
 }
 
-/// The path from a camp to the foot of `project`'s trail: from the camp's edge on that side, curving gently across
-/// the valley floor to where the trail starts.
+/// How high another peak's flank may rise under a path before it is moved out onto the valley floor.
+const OFF_THE_FLANK: f32 = 0.05;
+/// How far a path wanders either way of its line, as a share of its length, and at most.
+const WANDER: (f32, f32) = (0.06, 1.4);
+
+/// The path from a camp to the foot of `project`'s trail: from the camp's edge on that side, out across the valley
+/// floor in front of the feet and in to where the trail starts from the front, wandering gently either way, and
+/// moved out onto the floor wherever it would climb another peak's flank.
 pub fn path(range: &Range, camp: &Camp, project: &str) -> Option<Vec<Vec3>> {
-    let foot = range.peak(project)?.trail_at(0.0);
+    let peak = range.peak(project)?;
+    let foot = peak.trail_at(0.0);
     let end = Vec2::new(foot.x, foot.z);
     let toward = (end - camp.at).normalize_or(Vec2::NEG_Y);
     let start = camp.at + toward * (camp.reach() + 0.3);
-    // A bend to one side, as a path across open ground wanders.
-    let bend = Vec2::new(-toward.y, toward.x) * (end - start).length() * 0.12;
-    let middle = (start + end) / 2.0 + bend;
-    let points = (0..=PATH_STEPS)
+    let length = (end - start).length();
+    // Leaves the camp toward the trail, and comes in to the foot from the valley in front of it.
+    let leave = start + toward * length * 0.35;
+    let arrive = end + Vec2::Y * (length * 0.3).min(RADIUS * 0.5);
+    let side = Vec2::new(-toward.y, toward.x);
+    let wander = (length * WANDER.0).min(WANDER.1);
+    let phase = (super::range::seed_of(project) % 628) as f32 / 100.0;
+    let mut plan: Vec<Vec2> = (0..=PATH_STEPS)
         .map(|i| {
             let t = i as f32 / PATH_STEPS as f32;
-            let p = start.lerp(middle, t).lerp(middle.lerp(end, t), t);
-            Vec3::new(p.x, range.height_at(p), p.y)
+            let u = 1.0 - t;
+            let p = start * u * u * u + leave * 3.0 * u * u * t + arrive * 3.0 * u * t * t + end * t * t * t;
+            p + side * wander * (t * std::f32::consts::TAU * 1.5 + phase).sin() * (4.0 * t * u)
         })
         .collect();
-    Some(points)
+    let others = |p: Vec2| {
+        range
+            .peaks
+            .iter()
+            .filter(|k| k.spot.key != project)
+            .map(|k| k.peak.height_at(p - k.spot.center))
+            .fold(0.0, f32::max)
+    };
+    // Off any other peak's flank, out toward the camera; then smoothed, the ends kept, so no step kinks; and off
+    // once more, since smoothing can draw a point back in.
+    let off = |plan: &mut [Vec2]| {
+        let last = plan.len() - 1;
+        for p in &mut plan[1..last] {
+            for _ in 0..80 {
+                if others(*p) <= OFF_THE_FLANK {
+                    break;
+                }
+                p.y += 0.25;
+            }
+        }
+    };
+    for _ in 0..3 {
+        off(&mut plan);
+        let was = plan.clone();
+        for i in 1..plan.len() - 1 {
+            plan[i] = (was[i - 1] + was[i] * 2.0 + was[i + 1]) / 4.0;
+        }
+    }
+    off(&mut plan);
+    Some(plan.into_iter().map(|p| Vec3::new(p.x, range.height_at(p), p.y)).collect())
 }
 
 /// How far from the middle of the range the camps can reach, for the scenery to keep clear of.
@@ -339,5 +380,28 @@ mod tests {
             assert!((p.y - range.height_at(Vec2::new(p.x, p.z))).abs() < 1e-4);
         }
         assert_eq!(path(&range, &camps[0], "NONE"), None);
+    }
+
+    #[test]
+    fn a_path_to_a_far_trail_keeps_off_the_other_peaks_flanks_and_wanders() {
+        let range = Range::new(&["AB", "BDE", "HYF", "OPS", "TRAIL"].map(String::from));
+        let s = sandbox("t-1", Some("sprites"), SandboxState::Idle, Some("AB-1"));
+        let mut camps = camps(&range, Input { sandboxes: &[("o/x", &s)], runs: &[], repos: &[] });
+        // Stood under the far end of the range, so its path crosses the valley under every other peak.
+        camps[0].at.x = range.peak("TRAIL").unwrap().spot.center.x;
+        let points = path(&range, &camps[0], "AB").unwrap();
+        for p in &points {
+            let others = range
+                .peaks
+                .iter()
+                .filter(|k| k.spot.key != "AB")
+                .map(|k| k.peak.height_at(Vec2::new(p.x, p.z) - k.spot.center))
+                .fold(0.0, f32::max);
+            assert!(others <= OFF_THE_FLANK + 1e-4, "{p} climbs another peak's flank: {others}");
+        }
+        let (a, b) = (points[0], *points.last().unwrap());
+        let line = (b - a).normalize();
+        let off = points.iter().map(|p| (*p - a).reject_from_normalized(line).length()).fold(0.0, f32::max);
+        assert!(off > 0.5, "it isn't one straight sweep: {off}");
     }
 }

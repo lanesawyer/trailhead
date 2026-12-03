@@ -6,9 +6,10 @@ use bevy::prelude::*;
 use trailhead_ui::Appearance;
 
 use super::basecamp::Camps;
+use super::orbit::Orbit;
 use super::projects::Shown;
 use super::scenery::{self, CLOUD_SHAPES, Cloud};
-use super::{Framing, PeakPart, Scene3d, camp, mesh};
+use super::{Framing, PeakLight, PeakPart, Scene3d, camp, mesh};
 use crate::widgets::Keyed;
 
 /// One of the woods' two meshes.
@@ -120,19 +121,34 @@ pub(super) fn sync_clouds(
 #[derive(Component, Clone, Copy)]
 pub(super) struct Drifting(Cloud);
 
-/// Moves each cloud to where it has drifted by now, unless the desktop asks for less motion.
+/// How near the camera a cloud may drift, as a share of how far back the camera stands, before it is hidden: nearer,
+/// it would fill the view, as from above the range on the far side.
+const CLOUD_CLEARANCE: f32 = 0.55;
+
+/// Moves each cloud to where it has drifted by now, unless the desktop asks for less motion, and hides one that has
+/// come too near the camera.
 pub(super) fn drift_clouds(
     time: Res<Time>,
     appearance: Res<Appearance>,
-    shown: Res<Shown>,
-    mut clouds: Query<(&Drifting, &mut Transform)>,
+    (shown, orbit, framing): (Res<Shown>, Res<Orbit>, Res<Framing>),
+    mut clouds: Query<(&Drifting, &mut Transform, &mut Visibility)>,
 ) {
     let seconds = if appearance.reduce_motion() { 0.0 } else { time.elapsed_secs() };
     let span = scenery::drift_span(shown.range.width());
-    for (Drifting(cloud), mut at) in &mut clouds {
-        let wanted =
-            Transform::from_translation(scenery::drifted(cloud, seconds, span)).with_scale(Vec3::splat(cloud.size));
-        at.set_if_neq(wanted);
+    let eye = orbit.transform(framing.0.look_at).translation;
+    for (Drifting(cloud), mut at, mut seen) in &mut clouds {
+        let here = scenery::drifted(cloud, seconds, span);
+        at.set_if_neq(Transform::from_translation(here).with_scale(Vec3::splat(cloud.size)));
+        let near = here.distance(eye) < orbit.distance * CLOUD_CLEARANCE;
+        seen.set_if_neq(if near { Visibility::Hidden } else { Visibility::Inherited });
+    }
+}
+
+/// Turns the light to come from the sun or moon.
+pub(super) fn aim_light(mut light: Query<&mut Transform, With<PeakLight>>) {
+    let shining = Transform::default().looking_to(-scenery::light_from(), Vec3::Y);
+    for mut light in &mut light {
+        light.set_if_neq(shining);
     }
 }
 

@@ -70,13 +70,23 @@ pub mod token {
     pub const PEAK_GROUND: Token = Token::new("lookout.peak.ground");
     pub const PEAK_ROCK: Token = Token::new("lookout.peak.rock");
     pub const PEAK_SNOW: Token = Token::new("lookout.peak.snow");
+    /// Two more rocks a peak may be made of, so a range isn't all one stone: a warm granite and a dark basalt.
+    pub const PEAK_ROCK_WARM: Token = Token::new("lookout.peak.rock.warm");
+    pub const PEAK_ROCK_DARK: Token = Token::new("lookout.peak.rock.dark");
     /// The stones of the cairns beside a trail, and the posts of its gate and flag: paler than the rock they stand
     /// on, so they read against it.
     pub const PEAK_CAIRN: Token = Token::new("lookout.peak.cairn");
+    /// The beacon at the gate over a task waiting on a person's review: in the in-review hue, apart from the trail's
+    /// accent.
+    pub const PEAK_BEACON: Token = Token::new("lookout.peak.beacon");
     /// A basecamp: a tent's canvas, a busy tent lit from inside, one frosted while its sandbox wakes, and the
     /// campfire.
     pub const PEAK_TENT: Token = Token::new("lookout.peak.tent");
     pub const PEAK_TENT_LIT: Token = Token::new("lookout.peak.tent.lit");
+    /// A tent's door flap, darker than its canvas, so a tent reads as one at a glance.
+    /// A hiker's gear: its hat, pack and pole, apart from its own color.
+    pub const PEAK_GEAR: Token = Token::new("lookout.peak.gear");
+    pub const PEAK_TENT_DOOR: Token = Token::new("lookout.peak.tent.door");
     pub const PEAK_FROST: Token = Token::new("lookout.peak.frost");
     pub const PEAK_FIRE: Token = Token::new("lookout.peak.fire");
     /// The scenery: the pines' foliage and trunks, the clouds, the moon by night and the sun by day, and the stars.
@@ -230,11 +240,16 @@ pub fn paint(theme: &mut Theme) {
     theme.paint_both(&token::PEAK_LIGHT, Color::oklch(0.86, 0.05, 255.0), Color::oklch(0.98, 0.035, 85.0));
     theme.paint_both(&token::PEAK_GROUND, Color::oklch(0.40, 0.06, 165.0), Color::oklch(0.66, 0.10, 140.0));
     theme.paint_both(&token::PEAK_ROCK, Color::oklch(0.52, 0.035, 265.0), Color::oklch(0.64, 0.03, 60.0));
+    theme.paint_both(&token::PEAK_ROCK_WARM, Color::oklch(0.48, 0.03, 60.0), Color::oklch(0.62, 0.035, 70.0));
+    theme.paint_both(&token::PEAK_ROCK_DARK, Color::oklch(0.43, 0.025, 240.0), Color::oklch(0.56, 0.015, 250.0));
     theme.paint_both(&token::PEAK_SNOW, Color::oklch(0.90, 0.035, 250.0), Color::oklch(0.97, 0.012, 240.0));
-    theme.paint_both(&token::PEAK_CAIRN, Color::oklch(0.74, 0.02, 80.0), Color::oklch(0.86, 0.025, 80.0));
+    theme.paint_both(&token::PEAK_CAIRN, Color::oklch(0.80, 0.025, 80.0), Color::oklch(0.90, 0.025, 80.0));
+    theme.paint_both(&token::PEAK_BEACON, Color::oklch(0.80, 0.16, 305.0), Color::oklch(0.62, 0.2, 305.0));
     // A camp: dark canvas by night, a lantern's glow through a busy tent's, frost on a waking one, the fire.
     theme.paint_both(&token::PEAK_TENT, Color::oklch(0.52, 0.06, 150.0), Color::oklch(0.55, 0.09, 145.0));
     theme.paint_both(&token::PEAK_TENT_LIT, Color::oklch(0.84, 0.13, 78.0), Color::oklch(0.80, 0.15, 70.0));
+    theme.paint_both(&token::PEAK_GEAR, Color::oklch(0.56, 0.13, 32.0), Color::oklch(0.52, 0.14, 32.0));
+    theme.paint_both(&token::PEAK_TENT_DOOR, Color::oklch(0.26, 0.04, 150.0), Color::oklch(0.33, 0.06, 145.0));
     theme.paint_both(&token::PEAK_FROST, Color::oklch(0.88, 0.05, 220.0), Color::oklch(0.90, 0.045, 225.0));
     theme.paint_both(&token::PEAK_FIRE, Color::oklch(0.78, 0.17, 55.0), Color::oklch(0.74, 0.18, 50.0));
     // Pines darker than the grass they stand in; clouds silver by moonlight and white by day; a pale moon, a warm

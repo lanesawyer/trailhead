@@ -138,9 +138,20 @@ pub fn puffs(shape: u32) -> Vec<(Vec3, f32)> {
         .collect()
 }
 
-/// Which way the sun or moon is from what the camera looks at: up and to the left, behind the range, so it hangs in
-/// the sky over the peaks rather than behind the camera.
-pub const ORB_FROM: Vec3 = Vec3::new(-0.45, 0.13, -0.88);
+/// Which way the sun or moon is from what the camera looks at, fixed in the world: low over the range's left
+/// shoulder, behind it, so from the first view it hangs in the sky over the peaks, and the light comes from where it
+/// is (see [`light_from`]).
+pub const ORB_FROM: Vec3 = Vec3::new(-0.78, 0.16, -0.6);
+/// How high the light stands over the horizon, in radians, on the bearing of the sun or moon.
+const LIGHT_RISE: f32 = 0.85;
+
+/// Which way the light comes from: from the sun or moon's bearing, but higher in the sky than its disc is hung, so the
+/// faces toward the camera still catch it. With no shadows, the eye reads the light by which side of each peak is
+/// bright, and that side faces the disc.
+pub fn light_from() -> Vec3 {
+    let level = Vec3::new(ORB_FROM.x, 0.0, ORB_FROM.z).normalize();
+    (level * LIGHT_RISE.cos() + Vec3::Y * LIGHT_RISE.sin()).normalize()
+}
 /// How far away it hangs and how big it is, as multiples of the camera's framing distance.
 pub const ORB_AWAY: f32 = 2.2;
 pub const ORB_SIZE: f32 = 0.085;
@@ -201,6 +212,14 @@ mod tests {
                 assert!(drifted(&cloud, t, span).x.abs() <= span / 2.0 + 1e-3);
             }
         }
+    }
+
+    #[test]
+    fn the_light_comes_from_where_the_sun_or_moon_is() {
+        let level = |v: Vec3| Vec2::new(v.x, v.z).normalize();
+        assert!(level(light_from()).dot(level(ORB_FROM)) > 0.999, "the same bearing");
+        assert!(light_from().y > ORB_FROM.normalize().y, "higher, so the faces toward the camera are lit");
+        assert!((light_from().length() - 1.0).abs() < 1e-5);
     }
 
     #[test]

@@ -32,10 +32,10 @@ pub enum Band {
     Snow,
 }
 
-/// A band from a facet's height as a share of [`HEIGHT`] (so a taller peak wears more snow), and how upright its normal
-/// is (1 is flat).
-pub fn band(height: f32, upright: f32) -> Band {
-    if height > 0.7 && upright > 0.45 {
+/// A band from a facet's height as a share of [`HEIGHT`] (so a taller peak wears more snow), how upright its normal
+/// is (1 is flat), and where its peak's snow begins, as the same share.
+pub fn band(height: f32, upright: f32, snow_line: f32) -> Band {
+    if height > snow_line && upright > 0.45 {
         Band::Snow
     } else if height > 0.22 || upright < 0.72 {
         Band::Rock
@@ -67,6 +67,39 @@ impl Facets {
     }
 }
 
+/// The outline a peak is grown in, picked by its seed, so a range of them reads as different mountains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Silhouette {
+    /// A sharp horn: tall, its flanks sweeping in steeply to a point.
+    Horn,
+    /// A broad dome: lower, its top rounded and its shoulders full.
+    Dome,
+    /// Two summits: a second, lower one off to the side of the first.
+    Twin,
+    /// A long ridge running across the range, narrow front to back.
+    Ridge,
+}
+
+impl Silhouette {
+    pub const ALL: [Silhouette; 4] = [Silhouette::Horn, Silhouette::Dome, Silhouette::Twin, Silhouette::Ridge];
+
+    fn of(seed: u32) -> Self {
+        Self::ALL[((trait_of(seed, 8) * 4.0) as usize).min(3)]
+    }
+
+    /// How its height and flare are pushed from the seed's: a horn taller and steeper, a dome lower and fuller.
+    fn tune(self, height: f32, flare: f32) -> (f32, f32) {
+        match self {
+            Silhouette::Horn => (height * 1.12, flare * 1.25),
+            Silhouette::Dome => (height * 0.86, flare),
+            Silhouette::Twin | Silhouette::Ridge => (height, flare),
+        }
+    }
+}
+
+/// Where a peak's snow begins, as a share of [`HEIGHT`], from one seed to another.
+const SNOW_LINE: (f32, f32) = (0.56, 0.82);
+
 /// The peak: heights on a triangular lattice inside a hexagon, from a fixed seed. The surface between lattice points
 /// is the flat facets, so a point placed with [`Peak::height_at`] sits on what is drawn.
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +107,8 @@ pub struct Peak {
     heights: Vec<f32>,
     height: f32,
     flare: f32,
+    silhouette: Silhouette,
+    snow_line: f32,
 }
 
 const SIDE: i32 = 2 * RINGS + 1;
@@ -104,18 +139,26 @@ fn between((low, high): (f32, f32), t: f32) -> f32 {
 
 impl Peak {
     pub fn new(seed: u32) -> Self {
-        let height = HEIGHT * between((SHORTEST, TALLEST), trait_of(seed, 1));
-        let flare = between(FLARE, trait_of(seed, 2));
+        let silhouette = Silhouette::of(seed);
+        let (height, flare) = silhouette
+            .tune(HEIGHT * between((SHORTEST, TALLEST), trait_of(seed, 1)), between(FLARE, trait_of(seed, 2)));
         let roughness = between(ROUGHNESS, trait_of(seed, 3));
         let mut heights = vec![0.0; (SIDE * SIDE) as usize];
+        let grow = Grow { seed, height, flare, roughness, silhouette };
         for q in -RINGS..=RINGS {
             for r in -RINGS..=RINGS {
                 if inside(q, r) {
-                    heights[index(q, r)] = shape(seed, plan(q, r), height, flare, roughness);
+                    heights[index(q, r)] = grow.shape(plan(q, r));
                 }
             }
         }
-        Peak { heights, height, flare }
+        let snow_line = between(SNOW_LINE, trait_of(seed, 9));
+        Peak { heights, height, flare, silhouette, snow_line }
+    }
+
+    /// The outline it was grown in.
+    pub fn silhouette(&self) -> Silhouette {
+        self.silhouette
     }
 
     /// How high its summit stands.
@@ -165,7 +208,7 @@ impl Peak {
                         let [a, b, c] = tri.map(|(q, r)| vertex(q, r));
                         let normal = facets.push([a, b, c]);
                         let mid = (a.y + b.y + c.y) / 3.0;
-                        facets.bands.push(band(mid / HEIGHT, normal.y));
+                        facets.bands.push(band(mid / HEIGHT, normal.y, self.snow_line));
                     }
                 }
             }
@@ -183,13 +226,50 @@ impl Peak {
     }
 }
 
-/// The smooth shape the lattice samples: a peak falling to the foot, roughened by noise that fades at the summit and
-/// the foot.
-fn shape(seed: u32, p: Vec2, height: f32, flare: f32, roughness: f32) -> f32 {
-    let t = (p.length() / RADIUS).clamp(0.0, 1.0);
-    let base = (1.0 - t).powf(flare).max(shoulder(seed, p, flare));
-    let noise = fbm(seed, p * NOISE_SCALE);
-    (height * (base + roughness * noise * t * (1.0 - t))).max(0.0)
+/// What a peak is grown from.
+struct Grow {
+    seed: u32,
+    height: f32,
+    flare: f32,
+    roughness: f32,
+    silhouette: Silhouette,
+}
+
+/// How much narrower a ridge is front to back than across.
+const RIDGE_NARROW: f32 = 1.45;
+/// Where a twin's second summit stands from the first, as a share of the radius, and how high, as a share of the
+/// first's height.
+const TWIN_OFF: f32 = 0.42;
+const TWIN_HIGH: f32 = 0.76;
+
+impl Grow {
+    /// The smooth shape the lattice samples: a peak falling to the foot in its silhouette, roughened by noise that
+    /// fades at the summit and the foot.
+    fn shape(&self, p: Vec2) -> f32 {
+        let Grow { seed, height, flare, roughness, silhouette } = *self;
+        let reach = match silhouette {
+            Silhouette::Ridge => Vec2::new(p.x, p.y * RIDGE_NARROW).length(),
+            _ => p.length(),
+        };
+        let t = (reach / RADIUS).clamp(0.0, 1.0);
+        let mut base = match silhouette {
+            // Rounded over the top, then falling away: full shoulders.
+            Silhouette::Dome => (1.0 - t * t).powf(flare * 1.15),
+            _ => (1.0 - t).powf(flare),
+        };
+        if silhouette == Silhouette::Twin {
+            let side = if trait_of(seed, 10) < 0.5 { -1.0 } else { 1.0 };
+            let other = Vec2::new(side * TWIN_OFF * RADIUS, -0.12 * RADIUS);
+            let u = (p.distance(other) / (RADIUS * 0.62)).clamp(0.0, 1.0);
+            base = base.max(TWIN_HIGH * (1.0 - u).powf(flare));
+        }
+        let base = base.max(shoulder(seed, p, flare));
+        // The noise fades toward the foot and toward the summit, as fast as the shape falls from it, so a dome's
+        // flat top stays below its summit.
+        let fade = (t * (1.0 - t)).min((1.0 - base) * 0.5);
+        let noise = fbm(seed, p * NOISE_SCALE);
+        (height * (base + roughness * noise * fade)).max(0.0)
+    }
 }
 
 /// How high a lower summit stands, as a share of the peak's, from one seed to another.
@@ -269,8 +349,13 @@ impl Trail {
             .map(|i| {
                 let t = i as f32 / TRAIL_STEPS as f32;
                 let share = foot + (1.0 - foot) * t;
-                let reach = RADIUS * (1.0 - share.powf(1.0 / flare));
                 let bearing = face + SWING * (1.0 - t) * (LEGS * std::f32::consts::PI * t).sin();
+                // A ridge is narrower front to back, so its foot is nearer along those bearings.
+                let narrow = match peak.silhouette {
+                    Silhouette::Ridge => Vec2::new(bearing.cos(), bearing.sin() * RIDGE_NARROW).length(),
+                    _ => 1.0,
+                };
+                let reach = RADIUS * (1.0 - share.powf(1.0 / flare)) / narrow;
                 peak.point(Vec2::new(reach * bearing.cos(), reach * bearing.sin()))
             })
             .collect();
@@ -335,7 +420,8 @@ mod tests {
     #[test]
     fn seeds_grow_peaks_of_different_heights_within_bounds() {
         let heights: Vec<f32> = (0..40).map(|s| Peak::new(s).height()).collect();
-        assert!(heights.iter().all(|h| (HEIGHT * SHORTEST..=HEIGHT * TALLEST).contains(h)), "{heights:?}");
+        let bounds = HEIGHT * SHORTEST * 0.86..=HEIGHT * TALLEST * 1.12;
+        assert!(heights.iter().all(|h| bounds.contains(h)), "{heights:?}");
         let (low, high) = heights.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
         assert!(high - low > HEIGHT * 0.3, "they differ: {low}..{high}");
         for seed in 0..12 {
@@ -343,6 +429,33 @@ mod tests {
             let tenths: Vec<f32> = (0..=10).map(|i| trail.at(i as f32 / 10.0).y).collect();
             assert!(tenths.windows(2).all(|w| w[1] > w[0]), "seed {seed} climbs all the way: {tenths:?}");
         }
+    }
+
+    #[test]
+    fn seeds_grow_every_silhouette_and_each_keeps_its_summit_highest() {
+        let mut seen = std::collections::HashSet::new();
+        for seed in 0..60 {
+            let peak = Peak::new(seed);
+            seen.insert(peak.silhouette());
+            let summit = peak.summit().y;
+            for p in &peak.facets().positions {
+                if Vec2::new(p[0], p[2]).length() > 0.1 {
+                    assert!(p[1] < summit, "seed {seed} ({:?}): {p:?} is as high as the summit", peak.silhouette());
+                }
+            }
+        }
+        assert_eq!(seen.len(), Silhouette::ALL.len(), "{seen:?}");
+    }
+
+    #[test]
+    fn a_ridge_reaches_further_across_than_front_to_back_and_a_horn_is_steeper_than_a_dome() {
+        let find = |s: Silhouette| (0..200).map(Peak::new).find(|p| p.silhouette() == s).unwrap();
+        let ridge = find(Silhouette::Ridge);
+        let r = RADIUS * 0.6;
+        assert!(ridge.height_at(Vec2::new(r, 0.0)) > ridge.height_at(Vec2::new(0.0, r)));
+        let (horn, dome) = (find(Silhouette::Horn), find(Silhouette::Dome));
+        let share = |p: &Peak| p.height_at(Vec2::new(0.0, RADIUS * 0.35)) / p.height();
+        assert!(share(&horn) < share(&dome), "a dome is fuller halfway out");
     }
 
     #[test]

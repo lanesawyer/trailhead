@@ -104,6 +104,20 @@ const LIFT: f32 = 0.05;
 /// A ribbon `width` across along `points`, lying on the ground `height` gives under it: a trail on a peak, or a path
 /// across the valley.
 pub fn ribbon(points: &[Vec3], width: f32, height: impl Fn(Vec2) -> f32) -> Mesh {
+    strip(points, width, height, |_| true)
+}
+
+/// How many steps of a path a dash and the gap after it each take.
+pub const DASH: usize = 2;
+
+/// A dashed ribbon along `points` on the valley floor: a path between a camp and a trail, drawn lighter than a trail
+/// so the climbs stay what the eye follows.
+pub fn dashes(points: &[Vec3], width: f32, height: impl Fn(Vec2) -> f32) -> Mesh {
+    strip(points, width, height, |i| (i / DASH).is_multiple_of(2))
+}
+
+/// The quads of a ribbon along `points` for each step `keep` keeps.
+fn strip(points: &[Vec3], width: f32, height: impl Fn(Vec2) -> f32, keep: impl Fn(usize) -> bool) -> Mesh {
     let mut solid = Solid::default();
     let mut edges: Vec<[Vec3; 2]> = Vec::with_capacity(points.len());
     for (i, p) in points.iter().enumerate() {
@@ -114,7 +128,10 @@ pub fn ribbon(points: &[Vec3], width: f32, height: impl Fn(Vec2) -> f32) -> Mesh
             Vec3::new(e.x, ground + LIFT, e.z)
         }));
     }
-    for w in edges.windows(2) {
+    for (i, w) in edges.windows(2).enumerate() {
+        if !keep(i) {
+            continue;
+        }
         let ([a, b], [c, d]) = (w[0], w[1]);
         solid.triangle([a, b, c]);
         solid.triangle([b, d, c]);
@@ -131,16 +148,31 @@ pub fn trail(peak: &RangePeak) -> Mesh {
 
 pub const TRAIL_WIDTH: f32 = 0.16;
 
-/// How tall a hiker stands, to the top of its head.
-pub const HIKER_HEIGHT: f32 = 1.05;
+/// How tall a hiker stands, to the top of its hat.
+pub const HIKER_HEIGHT: f32 = 1.17;
 
-/// A hiker: a body like a cloak, a pack on its back, and a head, standing on the origin.
-pub fn hiker() -> Mesh {
-    let mut solid = Solid::default();
-    solid.cone(Vec3::ZERO, 0.3, 0.82, 6, 0.0);
-    solid.gem(Vec3::Y * 0.86, 0.17, 0.19, 0.1, 6, 0.3);
-    solid.cuboid(Vec3::new(-0.16, 0.3, -0.32), Vec3::new(0.16, 0.66, -0.12), 0.0);
-    solid.mesh()
+/// A hiker, facing +z on the origin: a body like a cloak and a head, in the hiker's own color; and its gear, in
+/// another: a wide-brimmed hat, a pack with a bedroll on its back, and a walking pole in its right hand.
+pub fn hiker() -> (Mesh, Mesh) {
+    let mut body = Solid::default();
+    body.cone(Vec3::ZERO, 0.3, 0.82, 6, 0.0);
+    body.gem(Vec3::Y * 0.86, 0.17, 0.19, 0.1, 6, 0.3);
+    let mut gear = Solid::default();
+    // The hat: a flat brim and a low crown.
+    gear.gem(Vec3::Y * 0.98, 0.3, 0.03, 0.02, 8, 0.2);
+    gear.cone(Vec3::Y * 0.99, 0.15, 0.18, 6, 0.5);
+    // The pack, standing a little proud of the back, and the bedroll across its top.
+    gear.cuboid(Vec3::new(-0.18, 0.28, -0.36), Vec3::new(0.18, 0.7, -0.13), 0.0);
+    gear.cuboid(Vec3::new(-0.24, 0.7, -0.33), Vec3::new(0.24, 0.8, -0.2), 0.0);
+    // The pole, from the ground ahead to the hand, leaning back into it.
+    let (foot, hand) = (Vec3::new(0.38, 0.0, 0.2), Vec3::new(0.32, 0.95, 0.02));
+    let across = Vec3::new(0.03, 0.0, 0.0);
+    let ahead = Vec3::new(0.0, 0.0, 0.03);
+    gear.triangle([foot - across, foot + across, hand + across]);
+    gear.triangle([foot - across, hand + across, hand - across]);
+    gear.triangle([foot + ahead, foot - ahead, hand - ahead]);
+    gear.triangle([foot + ahead, hand - ahead, hand + ahead]);
+    (body.mesh(), gear.mesh())
 }
 
 /// A cairn: a few stones stacked, each smaller and a little turned from the one under it.
@@ -186,36 +218,122 @@ pub fn flag() -> Mesh {
     solid.mesh()
 }
 
-/// A tent: an A-frame of canvas, its ridge running back from its door toward -z, standing on the origin.
+/// A tent's size: half its width at the foot, its ridge's height, and how far its door and back stand from its middle.
+const TENT: (f32, f32, f32, f32) = (0.58, 0.9, 0.62, -0.62);
+
+/// A ridge tent's canvas: its sides bowed out a little at the eaves (a flysheet over the frame), and its back closed,
+/// its door end toward +z, standing on the origin. The door itself is [`tent_door`], in its own color.
 pub fn tent() -> Mesh {
     let mut solid = Solid::default();
-    let (half, high, front, back) = (0.55, 0.85, 0.6, -0.6);
+    let (half, high, front, back) = TENT;
     let ridge = |z: f32| Vec3::new(0.0, high, z);
-    let left = |z: f32| Vec3::new(-half, 0.0, z);
-    let right = |z: f32| Vec3::new(half, 0.0, z);
-    solid.triangle([left(front), right(front), ridge(front)]);
-    solid.triangle([right(back), left(back), ridge(back)]);
-    solid.triangle([left(back), left(front), ridge(front)]);
-    solid.triangle([left(back), ridge(front), ridge(back)]);
-    solid.triangle([right(front), right(back), ridge(back)]);
-    solid.triangle([right(front), ridge(back), ridge(front)]);
+    // The canvas bows out halfway down, so a side reads as cloth over poles rather than a plank.
+    let eave = |x: f32, z: f32| Vec3::new(x * 0.62, high * 0.42, z);
+    let foot = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+    for x in [-half, half] {
+        let (r0, r1) = (ridge(front + 0.08), ridge(back));
+        let (e0, e1) = (eave(x, front), eave(x, back));
+        let (f0, f1) = (foot(x, front), foot(x, back));
+        let quads = [[r0, r1, e1, e0], [e0, e1, f1, f0]];
+        for [a, b, c, d] in quads {
+            if x < 0.0 {
+                solid.triangle([a, b, c]);
+                solid.triangle([a, c, d]);
+            } else {
+                solid.triangle([a, c, b]);
+                solid.triangle([a, d, c]);
+            }
+        }
+    }
+    // The ends: the door's gable and the back.
+    for (z, out) in [(front, 1.0_f32), (back, -1.0)] {
+        let top = if out > 0.0 { ridge(front + 0.08) } else { ridge(back) };
+        let points = [foot(-half, z), eave(-half, z), top, eave(half, z), foot(half, z)];
+        for w in 1..points.len() - 1 {
+            let [a, b, c] = [points[0], points[w], points[w + 1]];
+            if out > 0.0 { solid.triangle([a, c, b]) } else { solid.triangle([a, b, c]) }
+        }
+    }
     solid.mesh()
 }
 
-/// A campfire's flame: a gem of fire standing over its logs.
+/// A tent's door: the open flap on its front gable, a little proud of the canvas so it never flickers into it.
+pub fn tent_door() -> Mesh {
+    let mut solid = Solid::default();
+    let (_, high, front, _) = TENT;
+    let z = front + 0.015;
+    solid.triangle([Vec3::new(-0.27, 0.0, z), Vec3::new(0.27, 0.0, z), Vec3::new(0.0, high * 0.7, z)]);
+    solid.mesh()
+}
+
+/// A tent's poles, standing a little proud of its ridge at each end.
+pub fn tent_poles() -> Mesh {
+    let mut solid = Solid::default();
+    let (_, high, front, back) = TENT;
+    for z in [front + 0.08, back] {
+        solid.cuboid(Vec3::new(-0.03, high - 0.1, z - 0.03), Vec3::new(0.03, high + 0.16, z + 0.03), 0.0);
+    }
+    solid.mesh()
+}
+
+/// A tent fallen in: its canvas slumped in a low heap, one pole still standing askew out of it.
+pub fn collapsed_tent() -> Mesh {
+    let mut solid = Solid::default();
+    solid.gem(Vec3::new(0.0, 0.02, 0.0), 0.62, 0.32, 0.02, 5, 0.4);
+    solid.gem(Vec3::new(0.3, 0.02, -0.25), 0.36, 0.22, 0.02, 4, 1.1);
+    let (foot, top) = (Vec3::new(-0.2, 0.0, 0.25), Vec3::new(-0.55, 0.62, 0.42));
+    let side = (top - foot).cross(Vec3::Y).normalize() * 0.035;
+    let (a, b) = (foot - side, foot + side);
+    solid.triangle([a, b, top + side]);
+    solid.triangle([a, top + side, top - side]);
+    solid.triangle([b, a, top - side]);
+    solid.triangle([b, top - side, top + side]);
+    solid.mesh()
+}
+
+/// A campfire's flame: a tall gem of fire and a smaller one leaning out of it, over its logs.
 pub fn flame() -> Mesh {
     let mut solid = Solid::default();
-    solid.gem(Vec3::Y * 0.28, 0.2, 0.42, 0.12, 5, 0.2);
+    solid.gem(Vec3::Y * 0.3, 0.2, 0.5, 0.14, 5, 0.2);
+    solid.gem(Vec3::new(0.12, 0.22, 0.06), 0.12, 0.3, 0.1, 4, 0.9);
     solid.mesh()
 }
 
-/// A campfire's logs: a few laid in a star round the middle.
+/// A campfire's logs, a few laid in a star round the middle, and the log beside it to sit on.
 pub fn logs() -> Mesh {
     let mut solid = Solid::default();
     for i in 0..4 {
         solid.cuboid(Vec3::new(-0.06, 0.0, -0.38), Vec3::new(0.06, 0.1, 0.38), i as f32 * 0.8);
     }
+    solid.cuboid(Vec3::new(0.75, 0.0, -0.45), Vec3::new(0.95, 0.2, 0.45), 0.5);
     solid.mesh()
+}
+
+/// The ring of stones round a campfire.
+pub fn fire_ring() -> Mesh {
+    let mut solid = Solid::default();
+    for i in 0..9 {
+        let a = i as f32 * std::f32::consts::TAU / 9.0;
+        let at = Vec3::new(a.cos(), 0.0, a.sin()) * 0.5;
+        solid.gem(at + Vec3::Y * 0.05, 0.1, 0.07, 0.05, 4, a);
+    }
+    solid.mesh()
+}
+
+/// How tall a camp's pennant pole stands.
+pub const PENNANT_TOP: f32 = 2.1;
+
+/// A camp's pennant: a pole with a long triangle of cloth flying from its top along +x, seen from both sides.
+pub fn pennant() -> (Mesh, Mesh) {
+    let mut pole = Solid::default();
+    pole.cuboid(Vec3::new(-0.035, 0.0, -0.035), Vec3::new(0.035, PENNANT_TOP, 0.035), 0.0);
+    let mut cloth = Solid::default();
+    let (top, low) = (PENNANT_TOP - 0.02, PENNANT_TOP - 0.38);
+    let [a, b, c] =
+        [Vec3::new(0.0, top, 0.0), Vec3::new(0.0, low, 0.0), Vec3::new(0.85, (top + low) / 2.0 - 0.04, 0.1)];
+    cloth.triangle([a, b, c]);
+    cloth.triangle([a, c, b]);
+    (pole.mesh(), cloth.mesh())
 }
 
 /// The woods: every pine's two tiers of foliage in one mesh, and every trunk in another, so the whole forest is two
@@ -267,15 +385,65 @@ pub fn stars(points: &[Vec3]) -> Mesh {
     solid.mesh()
 }
 
-/// How high a parked hiker's flare rises over it.
+/// How high a parked hiker's flare burns over it.
 pub const FLARE_HEIGHT: f32 = 6.0;
 
-/// A flare: a thin beam rising from a hiker with a star at its top, to be seen across the range.
-pub fn flare() -> Mesh {
+/// A flare fired from a parked hiker: its trail of smoke, puffs rising and drifting a little as they go, and the
+/// burning star at its top, with spikes of light, to be seen across the range.
+pub fn flare() -> (Mesh, Mesh) {
+    let mut smoke = Solid::default();
+    let base = HIKER_HEIGHT + 0.25;
+    let puffs = 11;
+    for i in 0..puffs {
+        let t = i as f32 / puffs as f32;
+        let at = Vec3::new((t * 5.0).sin() * 0.18 * t, base + (FLARE_HEIGHT - 0.45 - base) * t, 0.0);
+        let size = 0.12 + 0.16 * t;
+        smoke.gem(at, size, size, size, 5, i as f32);
+    }
+    let mut fire = Solid::default();
+    let top = Vec3::Y * FLARE_HEIGHT;
+    fire.gem(top, 0.34, 0.34, 0.34, 6, 0.0);
+    for (a, b) in [(Vec3::X, Vec3::Z), (Vec3::Y, Vec3::X), (Vec3::Z, Vec3::Y)] {
+        // A thin flat spike each way along `a`, seen from both sides.
+        let (reach, thin) = (a * 0.85, b * 0.06);
+        for d in [reach, -reach] {
+            fire.triangle([top - thin, top + thin, top + d]);
+            fire.triangle([top + thin, top - thin, top + d]);
+        }
+    }
+    (smoke.mesh(), fire.mesh())
+}
+
+/// How tall the post a beacon hangs from stands.
+pub const BEACON_TOP: f32 = 1.9;
+
+/// A beacon beside a hiker waiting on a person: a post with an arm, and the lantern hanging from it, its glass the
+/// beacon's light and its cap and frame the post's.
+pub fn beacon() -> (Mesh, Mesh) {
+    let mut post = Solid::default();
+    let at = Vec3::new(0.55, 0.0, 0.0);
+    post.cuboid(at + Vec3::new(-0.045, 0.0, -0.045), at + Vec3::new(0.045, BEACON_TOP, 0.045), 0.0);
+    post.cuboid(at + Vec3::new(-0.3, BEACON_TOP - 0.06, -0.035), at + Vec3::new(0.045, BEACON_TOP, 0.035), 0.0);
+    let hang = at + Vec3::new(-0.26, BEACON_TOP - 0.62, 0.0);
+    post.cone(hang + Vec3::Y * 0.44, 0.2, 0.16, 6, 0.26);
+    post.cuboid(hang - Vec3::new(0.15, 0.02, 0.15), hang + Vec3::new(0.15, 0.04, 0.15), 0.0);
+    let mut glass = Solid::default();
+    glass.gem(hang + Vec3::Y * 0.22, 0.16, 0.22, 0.2, 6, 0.26);
+    (post.mesh(), glass.mesh())
+}
+
+/// Where a beacon's lantern hangs, for its light.
+pub const BEACON_LAMP: Vec3 = Vec3::new(0.29, BEACON_TOP - 0.4, 0.0);
+
+/// Where the gate's lantern hangs: off the outside of its post toward the camera.
+pub fn gate_lantern_at(span: f32) -> Vec3 {
+    Vec3::new(span / 2.0 + 0.2, 1.0, 0.0)
+}
+
+/// The small lantern hung off the gate's post, burning by night.
+pub fn gate_lantern(span: f32) -> Mesh {
     let mut solid = Solid::default();
-    let base = HIKER_HEIGHT + 0.2;
-    solid.cuboid(Vec3::new(-0.035, base, -0.035), Vec3::new(0.035, FLARE_HEIGHT, 0.035), 0.4);
-    solid.gem(Vec3::Y * FLARE_HEIGHT, 0.32, 0.4, 0.4, 4, 0.0);
+    solid.gem(gate_lantern_at(span), 0.12, 0.15, 0.13, 6, 0.0);
     solid.mesh()
 }
 

@@ -23,9 +23,11 @@ use trailhead_lookout::peak::{Camps, Framing, HikerHover, HikerOf, MapMode, Mile
 use trailhead_lookout::pictures::{OpenFolds, PictureBytes, WantsPicture};
 use trailhead_lookout::settings::{FACTORY_SETTINGS, LOGS_SETTINGS};
 use trailhead_shell::connection::{Api, Connection};
+use trailhead_shell::fixture;
 use trailhead_shell::fixture::{
     agent_json, at, claim_json, comment_json, project_json, sid, sync_event, task_json, user_json,
 };
+use trailhead_shell::mirror::Mirrored;
 use trailhead_shell::net::ApiAccess;
 use trailhead_shell::settings::{OpenSettings, PageId, SettingsModal};
 use trailhead_shell::sync::Snapshot;
@@ -219,7 +221,7 @@ fn look_from(shot: &mut ShotApp, yaw: f32, pitch: f32, closer: f32) {
 }
 
 /// Where the range is looked at from first.
-const FIRST: (f32, f32) = (0.3, 0.36);
+const FIRST: (f32, f32) = (0.3, 0.3);
 
 fn close_modals(shot: &mut ShotApp) {
     let world = shot.world_mut();
@@ -387,6 +389,21 @@ fn shots() {
     save(&mut shot, "peak-filtered");
     shot.world_mut().trigger(MenuEvent { source: button, action: MenuAction::CloseAll });
     settle(&mut shot);
+
+    // One peak alone, and then a crowded range of eight: the framing holds both.
+    for key in ["BDE", "SHOP"] {
+        shot.world_mut().resource_mut::<ProjectChoices>().0.insert(key.into(), false);
+    }
+    look_from(&mut shot, FIRST.0, FIRST.1, 1.0);
+    save(&mut shot, "peak-one");
+    shot.world_mut().resource_mut::<ProjectChoices>().0.clear();
+    for (id, key, name) in [("p6", "APPS", "Apps"), ("p7", "TUG", "Tugboat"), ("p8", "WIKI", "Wiki")] {
+        let project = json!({"id": id, "key": key, "name": name, "metadata": {"factory": {"repo": format!("o/{id}")}}});
+        shot.world_mut().spawn(Mirrored(fixture::project(project)));
+    }
+    shot.world_mut().resource_mut::<ProjectChoices>().0.insert("SHOP".into(), true);
+    look_from(&mut shot, FIRST.0, FIRST.1, 1.0);
+    save(&mut shot, "peak-many");
 }
 
 const CLOSE_PITCH: f32 = 0.3;

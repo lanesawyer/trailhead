@@ -86,7 +86,7 @@ const DAY_AMBIENT: f32 = 700.0;
 /// The orbit the camera starts on: a little round from straight on to the trails' faces, a little above the feet;
 /// how far back it stands is the range's framing.
 const FIRST_YAW: f32 = 0.3;
-const FIRST_PITCH: f32 = 0.36;
+const FIRST_PITCH: f32 = 0.3;
 
 impl Default for Orbit {
     fn default() -> Self {
@@ -126,8 +126,9 @@ impl Plugin for PeakUiPlugin {
                 Update,
                 (
                     (fit_camera, projects::pick, basecamp::pick_camps, frame_camera, turn_camera, paint_scene).chain(),
-                    (climb::sync_peaks, basecamp::sync_camps, hikers::sync_hikers, hikers::walk_hikers).chain(),
-                    (sky::sync_woods, sky::sync_clouds, sky::drift_clouds, sky::place_sky).chain(),
+                    (climb::sync_peaks, basecamp::sync_camps, basecamp::dress_tents, basecamp::light_lamps).chain(),
+                    (hikers::sync_hikers, hikers::walk_hikers, hikers::pulse_lights).chain(),
+                    (sky::sync_woods, sky::sync_clouds, sky::drift_clouds, sky::place_sky, sky::aim_light).chain(),
                     projects::sync_filter,
                     (labels::sync_labels, labels::write_words, labels::place_labels).chain(),
                 )
@@ -195,12 +196,7 @@ fn spawn_scene(
         PeakCamera,
         PeakPart,
     ));
-    commands.spawn((
-        DirectionalLight::default(),
-        Transform::from_xyz(-1.0, 1.1, 0.7).looking_at(Vec3::ZERO, Vec3::Y),
-        PeakLight,
-        PeakPart,
-    ));
+    commands.spawn((DirectionalLight::default(), Transform::default(), PeakLight, PeakPart));
     commands.spawn((Transform::default(), Visibility::default(), climb::RangeRoot, PeakPart));
     commands.spawn((Transform::default(), Visibility::default(), hikers::HikerRoot, PeakPart));
     commands.spawn((Transform::default(), Visibility::default(), basecamp::CampRoot, PeakPart));

@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 use trailhead_model::Task;
 use trailhead_shell::mirror::Mirrored;
+use trailhead_ui::{Appearance, ThemeColors};
 
 use super::camp::{self, Camp, Input, TentLook};
 use super::climb::PointedAt;
@@ -14,7 +15,7 @@ use super::projects::Shown;
 use super::{Scene3d, mesh};
 use crate::factory::{Campsite, Run};
 use crate::inspector::{Selection, Subject};
-use crate::widgets::Keyed;
+use crate::widgets::{Keyed, Token, token};
 
 /// The root the camps stand under.
 #[derive(Component)]
@@ -33,6 +34,7 @@ pub(super) struct CampFire;
 pub struct TentOf {
     pub sandbox: String,
     pub task: Option<String>,
+    pub look: TentLook,
 }
 
 /// The camps as they are now, for the labels.
@@ -68,21 +70,46 @@ pub(super) struct TentModel {
     task: Option<String>,
 }
 
-/// How far over a broken tent has fallen, in radians.
-const FALLEN: f32 = 1.15;
-
-/// A tent's place in its camp, a little turned by where it stands so a camp doesn't look drilled, and fallen in when
-/// its sandbox is broken.
+/// A tent's place in its camp, a little turned by where it stands so a camp doesn't look drilled.
 fn tent_pose(model: &TentModel) -> Transform {
     let turn = (model.at.x * 1.7 + model.at.y * 0.9).sin() * 0.25;
-    let pose = Transform::from_xyz(model.at.x, 0.0, model.at.y).with_rotation(Quat::from_rotation_y(turn));
-    if model.look == TentLook::Broken {
-        // Blown over onto one side, its canvas sagging.
-        let fallen = Quat::from_rotation_y(turn + 0.6) * Quat::from_rotation_z(FALLEN);
-        pose.with_rotation(fallen).with_scale(Vec3::new(1.0, 0.7, 1.0))
-    } else {
-        pose
+    Transform::from_xyz(model.at.x, 0.0, model.at.y).with_rotation(Quat::from_rotation_y(turn))
+}
+
+/// How wide a path across the valley is drawn: narrower than a trail.
+const PATH_WIDTH: f32 = 0.12;
+
+/// A tent's door flap.
+#[derive(Component)]
+pub(super) struct TentDoor;
+
+/// A tent's poles, which a fallen one has lost.
+#[derive(Component)]
+pub(super) struct TentPoles;
+
+/// A light that burns by night only, this bright (in lumens): a campfire's, or a busy tent's lantern.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub(super) struct Lamp(pub f32, pub Token);
+
+/// How brightly a campfire and a busy tent's lantern light the ground round them by night, and how far.
+const FIRE_LAMP: f32 = 90_000.0;
+const FIRE_REACH: f32 = 7.0;
+const LANTERN_LAMP: f32 = 9_000.0;
+const LANTERN_REACH: f32 = 2.2;
+
+/// How bright a tent's lantern is for a tent that looks as `look` says: burning while it is busy or waiting.
+fn lantern(look: TentLook) -> f32 {
+    match look {
+        TentLook::Lit => LANTERN_LAMP,
+        TentLook::Waiting => LANTERN_LAMP * 0.4,
+        TentLook::Dark | TentLook::Frosted | TentLook::Broken => 0.0,
     }
+}
+
+/// A lamp's light, out until [`light_lamps`] lights it.
+pub(super) fn lamp(at: Vec3, lumens: f32, reach: f32, tone: Token) -> (PointLight, Transform, Lamp) {
+    let light = PointLight { intensity: 0.0, range: reach, shadow_maps_enabled: false, ..default() };
+    (light, Transform::from_translation(at), Lamp(lumens, tone))
 }
 
 /// What [`sync_camps`] has drawn: the camps by target, the holder of each camp's tents, the tents by sandbox and the
@@ -127,12 +154,20 @@ pub(super) fn sync_camps(
             // The tents stand under a holder of their own, which holds nothing else.
             let holder = c.spawn((Transform::default(), Visibility::default(), ChildOf(camp))).id();
             holders.insert(target.to_string(), holder);
-            let flame = (Mesh3d(look.fire_mesh.clone()), MeshMaterial3d(look.fire.clone()));
-            let logs = (Mesh3d(look.logs_mesh.clone()), MeshMaterial3d(look.stone.clone()));
             let place = Transform::from_xyz(fire.x, 0.0, fire.y);
             let hearth = c.spawn((place, Visibility::default(), CampFire, ChildOf(camp))).id();
-            c.spawn((flame, ChildOf(hearth)));
-            c.spawn((logs, ChildOf(hearth)));
+            // The pennant stands to the left of the front row of tents.
+            let pennant = Transform::from_xyz(-3.0, 0.0, -1.1);
+            for (shape, material, at) in [
+                (&look.fire_mesh, &look.fire, Transform::default()),
+                (&look.logs_mesh, &look.trunk, Transform::default()),
+                (&look.ring_mesh, &look.stone, Transform::default()),
+                (&look.pennant_mesh, &look.trunk, pennant),
+                (&look.cloth_mesh, &look.flag, pennant),
+            ] {
+                c.spawn((Mesh3d(shape.clone()), MeshMaterial3d(material.clone()), at, ChildOf(hearth)));
+            }
+            c.spawn((lamp(Vec3::Y * 0.8, FIRE_LAMP, FIRE_REACH, token::PEAK_FIRE), ChildOf(hearth)));
             camp
         },
         |c, e, [at, _]| {
@@ -160,13 +195,20 @@ pub(super) fn sync_camps(
         &mut commands,
         &tents,
         |c, _, t| {
-            let tent = (Mesh3d(look.tent_mesh.clone()), MeshMaterial3d(look.tent(t.look)), Pickable::default());
-            let of = TentOf { sandbox: t.name.clone(), task: t.task.clone() };
-            c.spawn((tent, tent_pose(t), of)).observe(open_tent).observe(point_tent).observe(leave_tent).id()
+            let tent = (canvas(look, t.look), MeshMaterial3d(look.tent(t.look)), Pickable::default());
+            let of = TentOf { sandbox: t.name.clone(), task: t.task.clone(), look: t.look };
+            let tent =
+                c.spawn((tent, tent_pose(t), of)).observe(open_tent).observe(point_tent).observe(leave_tent).id();
+            let door = (Mesh3d(look.door_mesh.clone()), MeshMaterial3d(look.door(TentLook::Dark).unwrap_or_default()));
+            c.spawn((door, TentDoor, Pickable::default(), ChildOf(tent)));
+            let poles = (Mesh3d(look.poles_mesh.clone()), MeshMaterial3d(look.trunk.clone()));
+            c.spawn((poles, TentPoles, ChildOf(tent)));
+            c.spawn((lamp(Vec3::new(0.0, 0.4, 0.2), 0.0, LANTERN_REACH, token::PEAK_TENT_LIT), ChildOf(tent)));
+            tent
         },
         |c, e, t| {
-            let of = TentOf { sandbox: t.name.clone(), task: t.task.clone() };
-            c.entity(e).insert((tent_pose(t), MeshMaterial3d(look.tent(t.look)), of));
+            let of = TentOf { sandbox: t.name.clone(), task: t.task.clone(), look: t.look };
+            c.entity(e).insert((tent_pose(t), canvas(look, t.look), MeshMaterial3d(look.tent(t.look)), of));
         },
     );
     let paths: Vec<(String, Vec<Vec3>)> = camps
@@ -177,7 +219,7 @@ pub(super) fn sync_camps(
         .collect();
     // Both a new path and a moved one make a mesh.
     let meshes = std::cell::RefCell::new(&mut *meshes);
-    let ribbon = |points: &[Vec3]| Mesh3d(meshes.borrow_mut().add(mesh::ribbon(points, mesh::TRAIL_WIDTH, |_| 0.0)));
+    let ribbon = |points: &[Vec3]| Mesh3d(meshes.borrow_mut().add(mesh::dashes(points, PATH_WIDTH, |_| 0.0)));
     path_entities.sync(
         &mut commands,
         &[(path_root, paths)],
@@ -186,6 +228,67 @@ pub(super) fn sync_camps(
             c.entity(e).insert(ribbon(points));
         },
     );
+}
+
+/// A tent's canvas: pitched, or slumped in a heap when it has fallen in.
+fn canvas(look: &super::Look, tent: TentLook) -> Mesh3d {
+    Mesh3d(if tent == TentLook::Broken { look.collapsed_mesh.clone() } else { look.tent_mesh.clone() })
+}
+
+/// Dresses each tent whose look changed: its door's color (a lantern's glow while busy), its poles, its lantern.
+pub(super) fn dress_tents(
+    scene: Res<Scene3d>,
+    tents: Query<(&TentOf, &Children), Changed<TentOf>>,
+    mut doors: Query<(&mut MeshMaterial3d<StandardMaterial>, &mut Visibility), With<TentDoor>>,
+    mut poles: Query<&mut Visibility, (With<TentPoles>, Without<TentDoor>)>,
+    mut lamps: Query<&mut Lamp>,
+) {
+    for (tent, children) in &tents {
+        for child in children {
+            if let Ok((mut worn, mut shown)) = doors.get_mut(*child) {
+                match scene.look.door(tent.look) {
+                    Some(material) => {
+                        if worn.0 != material {
+                            worn.0 = material;
+                        }
+                        shown.set_if_neq(Visibility::Inherited);
+                    }
+                    None => {
+                        shown.set_if_neq(Visibility::Hidden);
+                    }
+                }
+            }
+            if let Ok(mut shown) = poles.get_mut(*child) {
+                shown.set_if_neq(if tent.look == TentLook::Broken {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                });
+            }
+            if let Ok(mut lamp) = lamps.get_mut(*child) {
+                let lumens = lantern(tent.look);
+                if lamp.0 != lumens {
+                    lamp.0 = lumens;
+                }
+            }
+        }
+    }
+}
+
+/// Lights every lamp by night, to its brightness, and puts them all out by day.
+pub(super) fn light_lamps(
+    appearance: Res<Appearance>,
+    colors: ThemeColors,
+    mut lamps: Query<(Ref<Lamp>, &mut PointLight)>,
+) {
+    let night = appearance.is_dark();
+    for (lamp, mut light) in &mut lamps {
+        if !(lamp.is_changed() || colors.is_changed() || appearance.is_changed()) {
+            continue;
+        }
+        light.intensity = if night { lamp.0 } else { 0.0 };
+        light.color = colors.color(&lamp.1);
+    }
 }
 
 /// A click on a tent opens the task its sandbox holds, unless the press became a drag.
@@ -232,17 +335,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_broken_tent_has_fallen_in_and_the_rest_stand() {
-        let model = |look| TentModel { at: Vec2::new(1.5, 0.0), look, name: "s".into(), task: None };
-        assert_eq!(tent_pose(&model(TentLook::Lit)).scale, Vec3::ONE);
-        let fallen = tent_pose(&model(TentLook::Broken));
-        assert!((fallen.rotation * Vec3::Y).y < 0.5, "it lies on its side");
+    fn a_tents_lantern_burns_while_it_is_busy_and_dimmer_while_it_waits() {
+        assert_eq!(lantern(TentLook::Lit), LANTERN_LAMP);
+        assert!(lantern(TentLook::Waiting) > 0.0 && lantern(TentLook::Waiting) < LANTERN_LAMP);
+        for out in [TentLook::Dark, TentLook::Frosted, TentLook::Broken] {
+            assert_eq!(lantern(out), 0.0, "{out:?}");
+        }
     }
 
     #[test]
     fn the_pointer_on_a_tent_names_its_sandbox_and_task() {
-        let tent = TentOf { sandbox: "trail-3-a1".into(), task: Some("TRAIL-3".into()) };
+        let tent = TentOf { sandbox: "trail-3-a1".into(), task: Some("TRAIL-3".into()), look: TentLook::Lit };
         assert_eq!(tent_words(&tent), "trail-3-a1 · TRAIL-3");
-        assert_eq!(tent_words(&TentOf { sandbox: "pool-1".into(), task: None }), "pool-1");
+        assert_eq!(tent_words(&TentOf { sandbox: "pool-1".into(), task: None, look: TentLook::Dark }), "pool-1");
     }
 }

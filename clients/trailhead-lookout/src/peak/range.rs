@@ -18,10 +18,10 @@ const FACE_TURN: f32 = 0.3;
 /// The share of a lone peak's height the camera looks at, so the summits sit above the middle.
 const LOOK_HEIGHT: f32 = 0.32;
 /// How far in front of the summits the camera looks, so the valley in front, where the camps are, is in view.
-const LOOK_FORWARD: f32 = 0.55;
+const LOOK_FORWARD: f32 = 0.6;
 /// The least the camera stands back, and how much of the range's width it stands back to take it all in.
 const NEAREST_FRAME: f32 = 38.0;
-const FRAME_PER_WIDTH: f32 = 0.84;
+const FRAME_PER_WIDTH: f32 = 0.8;
 
 /// A seed for the project `key`: FNV-1a over its bytes, so it is the same on every machine and every run.
 pub fn seed_of(key: &str) -> u32 {

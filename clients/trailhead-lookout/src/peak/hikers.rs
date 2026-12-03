@@ -13,12 +13,15 @@ use trailhead_shell::mirror::Mirrored;
 use trailhead_ui::Appearance;
 
 use super::Scene3d;
+use super::basecamp::lamp;
+use super::look::{BEACON_GLOW, FLARE_GLOW};
+use super::mesh;
 use super::place::{self, Hiker, Station};
 use super::projects::Shown;
 use super::range::RangePeak;
 use crate::factory::{FactoryStatus, Run, factory_ran};
 use crate::inspector::{Selection, Subject};
-use crate::widgets::Keyed;
+use crate::widgets::{Keyed, token};
 
 /// The root the hikers stand under.
 #[derive(Component)]
@@ -74,9 +77,17 @@ enum Light {
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(super) struct ClimbAt(f32);
 
-/// A hiker's light, shown while it waits on a person.
+/// A part of a hiker's light (the flare's smoke or fire, the beacon's post or lantern, or the light either casts),
+/// shown while the hiker waits on what lights it.
 #[derive(Component)]
-pub(super) struct Flare;
+pub(super) struct LightPart(Light);
+
+/// How fast a hiker's step bobs it, in radians a second, and how high.
+const BOB_RATE: f32 = 11.0;
+const BOB: f32 = 0.06;
+/// How brightly a flare and a beacon light the ground round them by night, in lumens, and how far.
+const FLARE_LAMP: f32 = 60_000.0;
+const BEACON_LAMP: f32 = 14_000.0;
 
 /// The hiker under the pointer, by task, whose label says more.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
@@ -176,9 +187,13 @@ pub(super) fn sync_hikers(
             let mut hiker = c.spawn((body, pose, HikerOf(key.to_string()), to.clone(), ClimbAt(to.distance)));
             hiker.observe(open_hiker).observe(hover_hiker).observe(leave_hiker);
             let hiker = hiker.id();
-            let (shown, material) = light_look(look, to.waits);
-            let flare = (Mesh3d(look.flare_mesh.clone()), MeshMaterial3d(material), Flare, shown);
-            c.spawn((flare, Pickable::IGNORE, ChildOf(hiker)));
+            c.spawn((
+                Mesh3d(look.gear_mesh.clone()),
+                MeshMaterial3d(look.gear.clone()),
+                Pickable::IGNORE,
+                ChildOf(hiker),
+            ));
+            spawn_lights(c, look, hiker, to.waits);
             hiker
         },
         |c, e, to| {
@@ -187,43 +202,85 @@ pub(super) fn sync_hikers(
     );
 }
 
-/// Whether a hiker's light shows, and in what: the flare's warning for a question, the accent for a person's review.
-fn light_look(look: &super::Look, waits: Waits) -> (Visibility, Handle<StandardMaterial>) {
-    match waits.light() {
-        Some(Light::Flare) => (Visibility::Inherited, look.flare.clone()),
-        Some(Light::Beacon) => (Visibility::Inherited, look.beacon.clone()),
-        None => (Visibility::Hidden, look.flare.clone()),
+/// Spawns a hiker's lights, each part shown only while it waits on what lights it: a flare's smoke and fire, a
+/// beacon's post and lantern, and the light each casts by night.
+fn spawn_lights(c: &mut Commands, look: &super::Look, hiker: Entity, waits: Waits) {
+    let parts = [
+        (Light::Flare, &look.smoke_mesh, &look.smoke),
+        (Light::Flare, &look.flare_mesh, &look.flare),
+        (Light::Beacon, &look.post_mesh, &look.stone),
+        (Light::Beacon, &look.glass_mesh, &look.beacon),
+    ];
+    for (light, shape, material) in parts {
+        let part = (Mesh3d(shape.clone()), MeshMaterial3d(material.clone()), Pickable::IGNORE);
+        c.spawn((part, LightPart(light), light_shown(waits, light), ChildOf(hiker)));
+    }
+    let lamps = [
+        (Light::Flare, Vec3::Y * mesh::FLARE_HEIGHT, FLARE_LAMP, 9.0, token::STATUS_WARN),
+        (Light::Beacon, mesh::BEACON_LAMP, BEACON_LAMP, 3.0, token::PEAK_BEACON),
+    ];
+    for (light, at, lumens, reach, tone) in lamps {
+        c.spawn((lamp(at, lumens, reach, tone), LightPart(light), light_shown(waits, light), ChildOf(hiker)));
     }
 }
 
-/// Walks each hiker along its trail toward where it is headed, stands it there in the world as the range is laid
-/// out now, and shows its light while it waits on a person.
+/// Whether a part of `light` shows on a hiker that waits on `waits`.
+fn light_shown(waits: Waits, light: Light) -> Visibility {
+    if waits.light() == Some(light) { Visibility::Inherited } else { Visibility::Hidden }
+}
+
+/// How high a walking hiker's step lifts it `seconds` into its walk: nothing while it stands, or under less motion.
+pub fn bob(walking: bool, seconds: f32) -> f32 {
+    if walking { BOB * (seconds * BOB_RATE).sin().abs() } else { 0.0 }
+}
+
+/// Pulses the beacons' lanterns and makes the flares flicker, on `Time`, unless the desktop asks for less motion.
+pub(super) fn pulse_lights(
+    time: Res<Time>,
+    appearance: Res<Appearance>,
+    scene: Res<Scene3d>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if appearance.reduce_motion() {
+        return;
+    }
+    let t = time.elapsed_secs();
+    let beacon = BEACON_GLOW * (1.0 + 0.45 * (t * 2.4).sin());
+    let flare = FLARE_GLOW * (1.0 + 0.2 * (t * 13.0).sin() + 0.1 * (t * 29.0).sin());
+    for (handle, glow) in [(&scene.look.beacon, beacon), (&scene.look.flare, flare)] {
+        if let Some(mut material) = materials.get_mut(handle) {
+            material.emissive = material.base_color.to_linear() * glow;
+        }
+    }
+}
+
+/// Walks each hiker along its trail toward where it is headed, bobbing as it steps, stands it there in the world as
+/// the range is laid out now, and shows its light while it waits on what lights it.
 pub(super) fn walk_hikers(
     time: Res<Time>,
     appearance: Res<Appearance>,
-    (shown, scene): (Res<Shown>, Res<Scene3d>),
+    shown: Res<Shown>,
     mut hikers: Query<(&ClimbTo, &mut ClimbAt, &mut Transform, &Children)>,
-    mut lights: Query<(&mut Visibility, &mut MeshMaterial3d<StandardMaterial>), With<Flare>>,
+    mut lights: Query<(&LightPart, &mut Visibility)>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let step = 1.0 - (-PACE * time.delta_secs()).exp();
     for (to, mut at, mut transform, children) in &mut hikers {
         let gap = to.distance - at.0;
-        let next = if appearance.reduce_motion() || gap.abs() < ARRIVED { to.distance } else { at.0 + gap * step };
+        let still = appearance.reduce_motion() || gap.abs() < ARRIVED;
+        let next = if still { to.distance } else { at.0 + gap * step };
         if next != at.0 {
             at.0 = next;
             redraw.write(RequestRedraw);
         }
         if let Some(peak) = shown.range.peak(&to.project) {
-            transform.set_if_neq(hiker_pose(peak, at.0));
+            let mut pose = hiker_pose(peak, at.0);
+            pose.translation.y += bob(!still, time.elapsed_secs());
+            transform.set_if_neq(pose);
         }
-        let (shown, material) = light_look(&scene.look, to.waits);
         for child in children {
-            if let Ok((mut visibility, mut worn)) = lights.get_mut(*child) {
-                visibility.set_if_neq(shown);
-                if worn.0 != material {
-                    worn.0 = material.clone();
-                }
+            if let Ok((LightPart(light), mut visibility)) = lights.get_mut(*child) {
+                visibility.set_if_neq(light_shown(to.waits, *light));
             }
         }
     }
@@ -313,5 +370,16 @@ mod tests {
         assert_eq!(Waits::Answer.light(), Some(Light::Flare));
         assert_eq!(Waits::Person.light(), Some(Light::Beacon));
         assert_eq!(Waits::Review.light(), None);
+    }
+
+    #[test]
+    fn a_hikers_light_shows_only_while_it_waits_on_what_lights_it_and_it_bobs_only_while_walking() {
+        assert_eq!(light_shown(Waits::Answer, Light::Flare), Visibility::Inherited);
+        assert_eq!(light_shown(Waits::Answer, Light::Beacon), Visibility::Hidden);
+        assert_eq!(light_shown(Waits::Person, Light::Beacon), Visibility::Inherited);
+        assert_eq!(light_shown(Waits::No, Light::Flare), Visibility::Hidden);
+        assert_eq!(bob(false, 0.3), 0.0);
+        let lifts: Vec<f32> = (0..20).map(|i| bob(true, i as f32 * 0.05)).collect();
+        assert!(lifts.iter().all(|l| (0.0..=BOB).contains(l)) && lifts.iter().any(|l| *l > BOB / 2.0));
     }
 }
