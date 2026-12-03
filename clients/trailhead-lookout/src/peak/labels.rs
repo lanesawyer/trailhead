@@ -1,19 +1,22 @@
-//! The words over the range: each peak's project over its summit, each hiker's task and spend beside it, and the
-//! stage a milestone marks while the pointer is on it. Kit text in chips, in a layer over the map's panel, placed each
+//! The words over the range: each peak's project over its summit, each hiker's task and spend beside it (more of its
+//! run while the pointer is on it, and that it waits on an answer when parked), and the stage a milestone marks while
+//! the pointer is on it. Kit text in chips, in a layer over the map's panel, placed each
 //! frame from the camera; a chip that would land on one already placed moves up clear of it, so labels never pile on
 //! each other.
 
 use bevy::prelude::*;
+use trailhead_factory::RunStatus;
 use trailhead_ui::set_text;
 
-use super::climb::{HikerOf, MilestoneHover};
+use super::climb::MilestoneHover;
+use super::hikers::{ClimbTo, HikerHover, HikerOf};
 use super::mesh::{FLAG_TOP, HIKER_HEIGHT};
 use super::orbit::Orbit;
 use super::projects::Shown;
 use super::{Framing, PeakCamera, PeakPart};
 use crate::factory::Run;
 use crate::map::MapPanel;
-use crate::widgets::{Keyed, Size, Surface, Token, size, space, text_toned, token};
+use crate::widgets::{Keyed, Size, Surface, TextTone, Token, size, space, text_toned, token};
 
 /// The layer over the scene the labels are placed in.
 #[derive(Component)]
@@ -36,9 +39,9 @@ enum Anchor {
     Beside,
 }
 
-/// What a label says.
+/// What a label says, and in which tone.
 #[derive(Component, Clone, Debug, PartialEq)]
-pub(super) struct LabelWords(String);
+pub(super) struct LabelWords(String, Token);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LabelModel {
@@ -53,15 +56,37 @@ const OVER_FLAG: f32 = 0.5;
 /// How far above a milestone the stage it marks is named.
 const OVER_MILESTONE: f32 = 1.0;
 
+/// What a hiker's label says: its task and spend; a parked one, that it waits on an answer, in the warning tone; and
+/// under the pointer, its phase, steps and last tool too.
+pub fn hiker_words(key: &str, run: Option<&RunStatus>, parked: bool, pointed: bool) -> (String, Token) {
+    if parked {
+        return (format!("{key} · waiting on an answer"), token::STATUS_WARN);
+    }
+    let Some(run) = run else { return (key.to_string(), token::TEXT) };
+    let spend = format!("${:.2}", run.spend.as_dollars());
+    if !pointed {
+        return (format!("{key} · {spend}"), token::TEXT);
+    }
+    let steps = format!("{} step{}", run.steps, if run.steps == 1 { "" } else { "s" });
+    let mut words = format!("{key} · {} · {steps} · {spend}", run.phase.label());
+    if let Some(tool) = &run.last_tool {
+        words += &format!(" · {tool}");
+    }
+    (words, token::TEXT)
+}
+
+/// The hikers' labels read from.
+type Hikers<'w, 's> = Query<'w, 's, (&'static HikerOf, &'static Transform, &'static ClimbTo)>;
+
 /// The labels wanted now: the stage under the pointer first, then the peaks' names, then the hikers.
 fn wanted(
     shown: &Shown,
-    hover: &MilestoneHover,
-    hikers: &Query<(&HikerOf, &GlobalTransform)>,
+    (milestone, hiker): (&MilestoneHover, &HikerHover),
+    hikers: &Hikers,
     runs: &Query<&Run>,
 ) -> Vec<(String, LabelModel)> {
     let mut out = Vec::new();
-    if let Some((stage, at)) = hover.0 {
+    if let Some((stage, at)) = milestone.0 {
         let at = LabelAt { at: at + Vec3::Y * OVER_MILESTONE, anchor: Anchor::Above, rank: 0 };
         out.push(("hover".into(), LabelModel { words: stage.into(), size: size::SMALL, tone: token::TEXT, at }));
     }
@@ -71,13 +96,15 @@ fn wanted(
         let at = LabelAt { at: peak.summit() + Vec3::Y * (FLAG_TOP + OVER_FLAG), anchor: Anchor::Above, rank: 1 };
         out.push((format!("peak/{key}"), LabelModel { words, size: size::BODY, tone: token::TEXT, at }));
     }
-    let mut on_trail: Vec<(&HikerOf, &GlobalTransform)> = hikers.iter().collect();
+    let mut on_trail: Vec<(&HikerOf, &Transform, &ClimbTo)> = hikers.iter().collect();
     on_trail.sort_by(|a, b| a.0.0.cmp(&b.0.0));
-    for (HikerOf(key), at) in on_trail {
-        let spend = runs.iter().find(|r| r.status.task.0 == *key).map(|r| r.status.spend.as_dollars());
-        let words = spend.map_or_else(|| key.clone(), |d| format!("{key} · ${d:.2}"));
-        let at = LabelAt { at: at.translation() + Vec3::Y * HIKER_HEIGHT, anchor: Anchor::Beside, rank: 2 };
-        out.push((format!("hiker/{key}"), LabelModel { words, size: size::SMALL, tone: token::TEXT, at }));
+    for (HikerOf(key), at, to) in on_trail {
+        let run = runs.iter().find(|r| r.status.task.0 == *key).map(|r| &r.status);
+        let pointed = hiker.0.as_ref() == Some(key);
+        let (words, tone) = hiker_words(key, run, to.parked, pointed);
+        let rank = if pointed { 0 } else { 2 };
+        let at = LabelAt { at: at.translation + Vec3::Y * HIKER_HEIGHT, anchor: Anchor::Beside, rank };
+        out.push((format!("hiker/{key}"), LabelModel { words, size: size::SMALL, tone, at }));
     }
     out
 }
@@ -90,8 +117,8 @@ pub(super) fn sync_labels(
     panel: Query<Entity, With<MapPanel>>,
     layer: Query<Entity, With<LabelLayer>>,
     shown: Res<Shown>,
-    hover: Res<MilestoneHover>,
-    hikers: Query<(&HikerOf, &GlobalTransform)>,
+    hover: (Res<MilestoneHover>, Res<HikerHover>),
+    hikers: Hikers,
     runs: Query<&Run>,
     mut drawn: Local<(Option<Entity>, Keyed<LabelModel>)>,
 ) {
@@ -106,7 +133,7 @@ pub(super) fn sync_labels(
         drawn.1.forget();
         drawn.0 = Some(layer);
     }
-    let labels = wanted(&shown, &hover, &hikers, &runs);
+    let labels = wanted(&shown, (&hover.0, &hover.1), &hikers, &runs);
     drawn.1.sync(
         &mut commands,
         &[(layer, labels)],
@@ -119,22 +146,29 @@ pub(super) fn sync_labels(
                 ..default()
             };
             let chip = (node, Surface::Floating, Pickable::IGNORE, Visibility::Hidden);
-            let chip = c.spawn((chip, model.at, LabelWords(model.words.clone()))).id();
+            let chip = c.spawn((chip, model.at, LabelWords(model.words.clone(), model.tone.clone()))).id();
             c.entity(label).insert(ChildOf(chip));
             chip
         },
         |c, e, model| {
-            c.entity(e).insert((model.at, LabelWords(model.words.clone())));
+            c.entity(e).insert((model.at, LabelWords(model.words.clone(), model.tone.clone())));
         },
     );
 }
 
 /// Writes a label's words into its text when they change.
-pub(super) fn write_words(labels: Query<(&LabelWords, &Children), Changed<LabelWords>>, mut texts: Query<&mut Text>) {
-    for (LabelWords(words), children) in &labels {
+pub(super) fn write_words(
+    labels: Query<(&LabelWords, &Children), Changed<LabelWords>>,
+    mut texts: Query<(&mut Text, &TextTone)>,
+    mut commands: Commands,
+) {
+    for (LabelWords(words, tone), children) in &labels {
         for child in children {
-            if let Ok(text) = texts.get_mut(*child) {
+            if let Ok((text, had)) = texts.get_mut(*child) {
                 set_text(text, words);
+                if had.0 != *tone {
+                    commands.entity(*child).insert(TextTone(tone.clone()));
+                }
             }
         }
     }
@@ -221,6 +255,24 @@ mod tests {
 
     fn rect(x: f32, y: f32) -> Rect {
         Rect::from_corners(Vec2::new(x, y), Vec2::new(x + 60.0, y + 20.0))
+    }
+
+    #[test]
+    fn a_hiker_says_its_spend_more_under_the_pointer_and_that_it_waits_when_parked() {
+        let run = RunStatus {
+            task: trailhead_factory::TaskKey("T-1".into()),
+            phase: trailhead_factory::RunPhase::Checks,
+            sandbox: None,
+            steps: 42,
+            tool_calls: 57,
+            spend: trailhead_factory::Usd(1_870_000),
+            last_tool: Some("Bash".into()),
+            started: 0,
+            phase_started: 0,
+        };
+        assert_eq!(hiker_words("T-1", Some(&run), false, false), ("T-1 · $1.87".into(), token::TEXT));
+        assert_eq!(hiker_words("T-1", Some(&run), false, true).0, "T-1 · checks · 42 steps · $1.87 · Bash");
+        assert_eq!(hiker_words("T-1", None, true, false), ("T-1 · waiting on an answer".into(), token::STATUS_WARN));
     }
 
     #[test]

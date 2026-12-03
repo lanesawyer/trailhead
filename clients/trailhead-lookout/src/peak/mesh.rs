@@ -185,6 +185,18 @@ pub fn flag() -> Mesh {
     solid.mesh()
 }
 
+/// How high a parked hiker's flare rises over it.
+pub const FLARE_HEIGHT: f32 = 6.0;
+
+/// A flare: a thin beam rising from a hiker with a star at its top, to be seen across the range.
+pub fn flare() -> Mesh {
+    let mut solid = Solid::default();
+    let base = HIKER_HEIGHT + 0.2;
+    solid.cuboid(Vec3::new(-0.035, base, -0.035), Vec3::new(0.035, FLARE_HEIGHT, 0.035), 0.4);
+    solid.gem(Vec3::Y * FLARE_HEIGHT, 0.32, 0.4, 0.4, 4, 0.0);
+    solid.mesh()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -19,7 +19,7 @@ use trailhead_lookout::inspector::{OpenComposer, Selection, Subject};
 use trailhead_lookout::logs::{LogItem, LogUpdate};
 use trailhead_lookout::peak::orbit::Orbit;
 use trailhead_lookout::peak::projects::{FilterMenu, ProjectChoices, Shown};
-use trailhead_lookout::peak::{Framing, HikerOf, MapMode};
+use trailhead_lookout::peak::{Framing, HikerHover, HikerOf, MapMode, MilestoneHover, MilestoneOf};
 use trailhead_lookout::pictures::{OpenFolds, PictureBytes, WantsPicture};
 use trailhead_lookout::settings::{FACTORY_SETTINGS, LOGS_SETTINGS};
 use trailhead_shell::connection::{Api, Connection};
@@ -135,8 +135,8 @@ fn factory() -> FactoryItem {
     FactoryItem(FactoryUpdate::Snapshot(vec![RepoSnapshot { repo: "o/r".into(), snapshot }]))
 }
 
-/// Runs in every phase, so the hikers stand at five heights on TRAIL's peak, two of them in one phase, and a run on
-/// each of three other projects' peaks: the snapshot's tasks, and OPS-1 in a second repo.
+/// Runs in every phase, so the hikers stand at five heights on TRAIL's peak, two of them in one phase, a run on each
+/// of two other projects' peaks, and OPS-1 parked on a question in a second repo.
 fn climbing() -> FactoryItem {
     let run = |task: &str, phase| RunStatus {
         task: TaskKey(task.into()),
@@ -171,7 +171,8 @@ fn climbing() -> FactoryItem {
         run("BDE-12", RunPhase::Agent),
         run("HYF-4", RunPhase::Publishing),
     ];
-    let ops = vec![run("OPS-1", RunPhase::Publishing)];
+    // OPS-1 waits on an answer, its run over: parked on its trail with a flare.
+    let ops = Vec::new();
     FactoryItem(FactoryUpdate::Snapshot(vec![
         RepoSnapshot { repo: "o/r".into(), snapshot: snapshot(trail) },
         RepoSnapshot { repo: "o/ops".into(), snapshot: snapshot(ops) },
@@ -314,6 +315,21 @@ fn shots() {
     let trail = shot.world().resource::<Shown>().range.peak("TRAIL").map(|p| p.spot.center).unwrap();
     look_at_peak(&mut shot, trail);
     save(&mut shot, "peak-trail");
+    // The pointer on TRAIL-3, which says more of its run, and on the cairn where checks begin, which names it.
+    shot.world_mut().resource_mut::<HikerHover>().0 = Some("TRAIL-3".into());
+    let cairn = {
+        let world = shot.world_mut();
+        let mut q = world.query::<(&MilestoneOf, &GlobalTransform)>();
+        let mut checks: Vec<Vec3> =
+            q.iter(world).filter(|(m, _)| m.0 == "Checks").map(|(_, at)| at.translation()).collect();
+        checks.sort_by(|a, b| a.x.total_cmp(&b.x));
+        checks.last().copied().expect("TRAIL's cairn")
+    };
+    shot.world_mut().resource_mut::<MilestoneHover>().0 = Some(("Checks", cairn));
+    settle(&mut shot);
+    save(&mut shot, "peak-pointed");
+    shot.world_mut().resource_mut::<HikerHover>().0 = None;
+    shot.world_mut().resource_mut::<MilestoneHover>().0 = None;
 
     // The filter open, Operations and Haunt Your Friends hidden: the range closes up round the rest.
     for key in ["OPS", "HYF"] {

@@ -7,7 +7,7 @@
 //!
 //! The geometry ([`terrain`], [`range`], [`mesh`]), where a run stands ([`place`]), which projects are shown
 //! ([`projects`]) and the orbit ([`orbit`]) are plain functions and state, tested without a window. Drawing is here
-//! and in [`climb`] and [`labels`]: on entering [`MapMode::Peak`] the scene is spawned (a 3D camera under the shell's
+//! and in [`climb`], [`hikers`] and [`labels`]: on entering [`MapMode::Peak`] the scene is spawned (a 3D camera under the shell's
 //! UI camera, a light, the ground and the roots the peaks and hikers stand under), on leaving it is despawned, and in
 //! between it is updated in place: hiding a project despawns its peak and moves the others along.
 //!
@@ -17,6 +17,7 @@
 //! and wheel that land on it, not on a node above it, for the orbit.
 
 mod climb;
+mod hikers;
 mod labels;
 pub mod mesh;
 pub mod orbit;
@@ -41,7 +42,8 @@ use orbit::Orbit;
 use projects::{ProjectChoices, Shown};
 use range::Frame;
 
-pub use climb::{HikerOf, PeakOf};
+pub use climb::{MilestoneHover, MilestoneOf, PeakOf};
+pub use hikers::{HikerHover, HikerOf};
 
 /// How the trail map is drawn: the 3D range, or the flat map of camps and waypoints it is replacing, kept until the
 /// range shows everything the flat map does (TRAIL-1164..1170).
@@ -78,6 +80,8 @@ const DAY_AMBIENT: f32 = 700.0;
 const HIKER_GLOW: f32 = 0.6;
 /// How brightly the flag on a summit glows, so the accent reads by night.
 const FLAG_GLOW: f32 = 0.35;
+/// How brightly a parked hiker's flare burns.
+const FLARE_GLOW: f32 = 1.0;
 
 /// The orbit the camera starts on: a little round from straight on to the trails' faces, a little above the feet;
 /// how far back it stands is the range's framing.
@@ -108,6 +112,7 @@ impl Plugin for PeakUiPlugin {
             .init_resource::<ProjectChoices>()
             .init_resource::<Shown>()
             .init_resource::<climb::MilestoneHover>()
+            .init_resource::<hikers::HikerHover>()
             .add_systems(Startup, projects::load_choices)
             .add_systems(OnEnter(MapMode::Peak), spawn_scene)
             .add_systems(OnExit(MapMode::Peak), despawn_scene)
@@ -120,7 +125,7 @@ impl Plugin for PeakUiPlugin {
                 Update,
                 (
                     (fit_camera, projects::pick, frame_camera, turn_camera, paint_scene).chain(),
-                    (climb::sync_peaks, climb::sync_hikers, projects::sync_filter).chain(),
+                    (climb::sync_peaks, hikers::sync_hikers, hikers::walk_hikers, projects::sync_filter).chain(),
                     (labels::sync_labels, labels::write_words, labels::place_labels).chain(),
                 )
                     .chain()
@@ -166,7 +171,9 @@ struct Look {
     hiker: Handle<StandardMaterial>,
     stone: Handle<StandardMaterial>,
     flag: Handle<StandardMaterial>,
+    flare: Handle<StandardMaterial>,
     hiker_mesh: Handle<Mesh>,
+    flare_mesh: Handle<Mesh>,
     cairn_mesh: Handle<Mesh>,
     gate_mesh: Handle<Mesh>,
     pole_mesh: Handle<Mesh>,
@@ -185,7 +192,7 @@ struct Scene3d {
 }
 
 /// Makes the scene's materials, each painted from its token by [`paint_scene`].
-fn materials(materials: &mut Assets<StandardMaterial>) -> (Vec<Paint>, [Handle<StandardMaterial>; 7]) {
+fn materials(materials: &mut Assets<StandardMaterial>) -> (Vec<Paint>, [Handle<StandardMaterial>; 8]) {
     let mut paints = Vec::new();
     let mut make = |tone: Token, glow: f32, unlit: bool| {
         let handle = materials.add(StandardMaterial {
@@ -206,6 +213,7 @@ fn materials(materials: &mut Assets<StandardMaterial>) -> (Vec<Paint>, [Handle<S
         make(token::AGENT, HIKER_GLOW, false),
         make(token::PEAK_CAIRN, 0.0, false),
         make(token::FILL_ACCENT, FLAG_GLOW, false),
+        make(token::STATUS_WARN, FLARE_GLOW, true),
     ];
     (paints, handles)
 }
@@ -216,7 +224,7 @@ fn spawn_scene(
     mut store: ResMut<Assets<StandardMaterial>>,
     mut ui_camera: Query<&mut Camera, With<Camera2d>>,
 ) {
-    let (paints, [ground, rock, snow, trail, hiker, stone, flag]) = materials(&mut store);
+    let (paints, [ground, rock, snow, trail, hiker, stone, flag, flare]) = materials(&mut store);
     commands.spawn((
         Mesh3d(meshes.add(Circle::new(GROUND_REACH))),
         MeshMaterial3d(ground.clone()),
@@ -243,7 +251,7 @@ fn spawn_scene(
         PeakPart,
     ));
     commands.spawn((Transform::default(), Visibility::default(), climb::RangeRoot, PeakPart));
-    commands.spawn((Transform::default(), Visibility::default(), climb::HikerRoot, PeakPart));
+    commands.spawn((Transform::default(), Visibility::default(), hikers::HikerRoot, PeakPart));
 
     let mut ui_clear = ClearColorConfig::Default;
     for mut camera in &mut ui_camera {
@@ -257,7 +265,9 @@ fn spawn_scene(
         hiker,
         stone,
         flag,
+        flare,
         hiker_mesh: meshes.add(mesh::hiker()),
+        flare_mesh: meshes.add(mesh::flare()),
         cairn_mesh: meshes.add(mesh::cairn()),
         gate_mesh: meshes.add(mesh::gate(climb::GATE_SPAN)),
         pole_mesh: meshes.add(mesh::pole()),
@@ -493,7 +503,7 @@ mod tests {
             .add_observer(on_press)
             .add_observer(on_release)
             .add_observer(on_drag);
-        let (paints, [ground, rock, snow, trail, hiker, stone, flag]) =
+        let (paints, [ground, rock, snow, trail, hiker, stone, flag, flare]) =
             materials(&mut Assets::<StandardMaterial>::default());
         let look = Look {
             ground,
@@ -503,7 +513,9 @@ mod tests {
             hiker,
             stone,
             flag,
+            flare,
             hiker_mesh: Handle::default(),
+            flare_mesh: Handle::default(),
             cairn_mesh: Handle::default(),
             gate_mesh: Handle::default(),
             pole_mesh: Handle::default(),
@@ -514,7 +526,7 @@ mod tests {
         app.world_mut().spawn(Mirrored(task));
         let panel = app.world_mut().spawn(MapPanel).id();
         let toggle = app.world_mut().spawn(ChildOf(panel)).id();
-        let hiker = app.world_mut().spawn(HikerOf("TRAIL-3".into())).observe(climb::open_hiker).id();
+        let hiker = app.world_mut().spawn(HikerOf("TRAIL-3".into())).observe(hikers::open_hiker).id();
         Scene { app, panel, toggle, hiker }
     }
 

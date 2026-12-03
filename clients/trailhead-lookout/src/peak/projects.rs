@@ -1,7 +1,7 @@
 //! Which projects have a peak on the range, and the filter over the map that shows or hides them.
 //!
-//! Every active project can have a peak. One the factory works (its metadata names a repo) or has a run or a sandbox
-//! on is shown until a person hides it; any other is hidden until a person shows it. A person's choices are kept in
+//! Every active project can have a peak. One the factory works (its metadata names a repo) or has a run, a sandbox or
+//! a parked task on is shown until a person hides it; any other is hidden until a person shows it. A person's choices are kept in
 //! Lookout's part of the shell's [`LocalStore`], so the range comes back as it was left.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 use bevy::ui::Checked;
 use bevy::ui_widgets::ValueChange;
-use trailhead_model::{Project, ProjectStatus};
+use trailhead_model::{Project, ProjectStatus, Task};
 use trailhead_shell::LocalStore;
 use trailhead_shell::mirror::Mirrored;
 
@@ -78,14 +78,17 @@ pub(super) fn load_choices(store: Option<Res<LocalStore>>, mut choices: ResMut<P
 /// Keeps [`Shown`] from the mirrors and the choices, building the range again only when the peaks shown change.
 pub(super) fn pick(
     projects: Query<&Mirrored<Project>>,
+    tasks: Query<&Mirrored<Task>>,
     runs: Query<&Run>,
     campsites: Query<&Campsite>,
     choices: Res<ProjectChoices>,
     mut shown: ResMut<Shown>,
 ) {
     let held = campsites.iter().filter_map(|c| c.status.task.as_ref().map(|t| t.0.as_str()));
+    let running: Vec<&str> = runs.iter().map(|r| r.status.task.0.as_str()).collect();
+    let parked = super::hikers::parked(tasks.iter().map(|t| &t.0), &running);
     let busy: BTreeSet<String> =
-        runs.iter().map(|r| r.status.task.0.as_str()).chain(held).filter_map(project_of).map(String::from).collect();
+        running.iter().copied().chain(held).chain(parked).filter_map(project_of).map(String::from).collect();
     let projects: Vec<&Project> = projects.iter().map(|p| &p.0).collect();
     let rows = rows(&projects, &choices, &busy);
     if rows == shown.rows {
