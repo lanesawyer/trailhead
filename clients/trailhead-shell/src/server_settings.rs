@@ -294,20 +294,33 @@ pub fn restart_how(foreground: bool) -> &'static str {
     }
 }
 
-/// The line about the builder: what it is building or built, from `GET /v1/shell/build`.
+/// The line about the builder: what it is building or built, from `GET /v1/shell/build`. A build that failed is
+/// [`failure_text`]'s.
 pub fn build_text(build: Option<&ShellBuild>) -> String {
     let Some(build) = build else { return "Not known yet".into() };
     let short = |rev: &str| rev.get(..7).unwrap_or(rev).to_string();
     if !build.configured {
         return "No builder: the server has no apps repo".into();
     }
-    match (&build.building, &build.current, &build.error) {
-        (Some(rev), _, _) => format!("Building {}", short(rev)),
-        (None, _, Some(error)) => format!("The build of {} failed: {}", short(&error.rev), error.message),
-        (None, Some(rev), None) => format!("Built {}", short(rev)),
-        (None, None, None) => "Nothing built yet".into(),
+    match (&build.building, &build.current) {
+        (Some(rev), _) => format!("Building {}", short(rev)),
+        (None, Some(rev)) => format!("Built {}", short(rev)),
+        (None, None) => "Nothing built yet".into(),
     }
 }
+
+/// What the page says of the last build that failed, kept from the failure until a build succeeds, while it is tried
+/// again too: `None` while there is none.
+pub fn failure_text(build: Option<&ShellBuild>) -> Option<String> {
+    let error = build.filter(|b| b.configured)?.error.as_ref()?;
+    let short = error.rev.get(..7).unwrap_or(&error.rev);
+    Some(format!("The build of {short} failed: {}", error.message))
+}
+
+/// What the page says under a failed build: when it is tried again, and where the rest of its output is.
+pub const FAILURE_NOTE: &str = "The builder tries the commit again when the server starts and, while it is the newest, \
+     5 minutes after it failed, then 10, 20, 40 and every hour; a newer commit is built at once. The output's last \
+     lines are above, and the whole of it is in build.log in the server's shell directory.";
 
 /// Reads the settings again: the page triggers it when it opens.
 #[derive(Event, Debug, Clone, Copy)]

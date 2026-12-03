@@ -3,7 +3,8 @@
 //! connection is live, and when that isn't its own build it offers to restart onto it: [`UpdateReady`] says so, the
 //! rail shows it, and [`Restart`] ends the shell with [`RESTART_CODE`], which the launcher answers by starting the
 //! newest build. Each ask names this build, so the answer says what the newer one brings: the commits since this
-//! one, each parsed by [`parse_change`] into the [`Change`] the notice's panel shows.
+//! one, each parsed by [`parse_change`] into the [`Change`] the notice's panel shows. The same answer says when the
+//! newest commit failed to build, which [`BuildFailed`] holds for the rail to show until a build succeeds.
 //!
 //! It polls `GET /v1/shell/build` rather than hearing of a build on the event stream: that stream carries the task
 //! engine's events, which are stored and undoable, and a build is neither.
@@ -11,7 +12,8 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
-use trailhead_model::shell::{LOCAL_STATE_ENV, RESTART_CODE, ShellBuild};
+use jiff::{Timestamp, Zoned};
+use trailhead_model::shell::{BuildError, LOCAL_STATE_ENV, RESTART_CODE, ShellBuild};
 
 use crate::LocalStore;
 use crate::connection::{Connection, SendNet};
@@ -54,6 +56,40 @@ impl BuiltHere {
 /// newest.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct UpdateReady(pub Option<Newer>);
+
+/// The server's last build that failed, from its first answer after the failure until a build succeeds, a retry of
+/// the same commit included; `None` while there is none.
+#[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
+pub struct BuildFailed(pub Option<Failed>);
+
+/// A build that failed, as the rail says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    pub error: BuildError,
+    /// The commit the builder is building now: the one that failed, tried again, or a newer one.
+    pub building: Option<String>,
+    /// When the builder tries it again, when the server says (one older than the retries doesn't).
+    pub retry_at: Option<Timestamp>,
+}
+
+impl Failed {
+    /// What the rail's failed-build button says over it, at `now` where the window is.
+    pub fn hint(&self, now: &Zoned) -> String {
+        let short = |rev: &str| rev.get(..7).unwrap_or(rev).to_string();
+        let failed = format!("The build of {} failed", short(&self.error.rev));
+        match (&self.building, self.retry_at) {
+            (Some(rev), _) if *rev == self.error.rev => format!("{failed}; it is being tried again now"),
+            (Some(rev), _) => format!("{failed}; the newer {} is building now", short(rev)),
+            (None, Some(at)) if at > now.timestamp() => {
+                let local = at.to_zoned(now.time_zone().clone());
+                let format = if local.date() == now.date() { "%H:%M" } else { "%a %H:%M" };
+                format!("{failed}; it will be tried again after {}", local.strftime(format))
+            }
+            (None, Some(_)) => format!("{failed}; it will be tried again shortly"),
+            (None, None) => format!("{failed}; it will be tried again"),
+        }
+    }
+}
 
 /// A newer build than this one, and what it brings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,6 +210,7 @@ impl Plugin for UpdatePlugin {
         app.insert_resource(ThisBuild(self.0.clone()))
             .init_resource::<UpdateReady>()
             .init_resource::<BuildRepo>()
+            .init_resource::<BuildFailed>()
             .insert_resource(BuiltHere(std::env::var_os(LOCAL_STATE_ENV).filter(|f| !f.is_empty()).map(Into::into)))
             .init_resource::<Asked>()
             .add_message::<BuildReply>()
@@ -206,14 +243,15 @@ fn read(since: String) -> Fetch {
     })
 }
 
-/// Notes a newer build than this one and what it brings, and the repo the builds are of. A failed read leaves both
-/// as they were.
+/// Notes a newer build than this one and what it brings, the repo the builds are of, and the build that failed. A
+/// failed read leaves them as they were.
 fn hear(
     mut replies: MessageReader<BuildReply>,
     this: Res<ThisBuild>,
     here: Res<BuiltHere>,
     mut ready: ResMut<UpdateReady>,
     mut repo: ResMut<BuildRepo>,
+    mut failed: ResMut<BuildFailed>,
 ) {
     for BuildReply(reply) in replies.read() {
         match reply {
@@ -228,6 +266,9 @@ fn hear(
                 };
                 let newer = newest.filter(|n| *n != this.0);
                 ready.set_if_neq(UpdateReady(newer.map(|n| Newer::new(n, &build.changes, build.changes_total))));
+                let error = build.error.clone().filter(|_| build.configured);
+                let (building, retry_at) = (build.building.clone(), build.retry_at);
+                failed.set_if_neq(BuildFailed(error.map(|error| Failed { error, building, retry_at })));
             }
             Err(e) => debug!(error = %e, "couldn't ask the server for the newest build of the shell"),
         }
@@ -360,6 +401,28 @@ mod tests {
             words(30, 41),
             ("The newest 30 of 41 changes since the build you're running".into(), "Update ready: 41 changes".into())
         );
+    }
+
+    #[test]
+    fn a_failed_builds_hint_says_what_the_builder_does_next() {
+        let error = BuildError {
+            rev: "e5dc3d4aa".into(),
+            message: "m".into(),
+            output: String::new(),
+            at: "2026-12-03T08:00:00Z".parse().unwrap(),
+        };
+        let now: Zoned = "2026-12-03T08:01:00Z".parse::<Timestamp>().unwrap().to_zoned(jiff::tz::TimeZone::UTC);
+        let at = |s: &str| Some(s.parse::<Timestamp>().unwrap());
+        let hint = |building: Option<&str>, retry_at| {
+            Failed { error: error.clone(), building: building.map(Into::into), retry_at }.hint(&now)
+        };
+        let failed = "The build of e5dc3d4 failed";
+        assert_eq!(hint(None, None), format!("{failed}; it will be tried again"), "an older server says no time");
+        assert_eq!(hint(None, at("2026-12-03T08:05:00Z")), format!("{failed}; it will be tried again after 08:05"));
+        assert_eq!(hint(None, at("2026-12-04T09:00:00Z")), format!("{failed}; it will be tried again after Fri 09:00"));
+        assert_eq!(hint(None, at("2026-12-03T07:59:00Z")), format!("{failed}; it will be tried again shortly"));
+        assert_eq!(hint(Some("e5dc3d4aa"), None), format!("{failed}; it is being tried again now"));
+        assert_eq!(hint(Some("f00ba12bb"), None), format!("{failed}; the newer f00ba12 is building now"));
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //! asks for a change to the app shown. Both ([`crate::ask`]) show while connected to a server with an apps repo (Ask
 //! only once there is an app to ask about) and open the form ([`crate::ask_panel`]); then the update notice
 //! ([`crate::update`]) while a newer build is ready, whose button opens the panel saying what it brings
-//! ([`crate::update_panel`]); the bell, in a shell with a connection, with the count of unread notifications on it,
+//! ([`crate::update_panel`]); the failed build's warning while the server's newest commit failed to build, until a
+//! build succeeds, which opens the settings' Server page where the failure's message and output are; the bell, in a shell with a connection, with the count of unread notifications on it,
 //! which opens their panel ([`crate::notifications`]); and last the gear, which opens the window's settings
 //! ([`crate::settings`]). Each app's button carries the count of its own unread notifications. A shell with a single
 //! app has no rail, and the app has the
@@ -19,10 +20,11 @@ use trailhead_ui::{
 
 use crate::ask::Askable;
 use crate::connection::Connection;
+use crate::notification_settings::Clock;
 use crate::notifications::{BELL_HINT, NotificationBell};
-use crate::settings::SettingsGear;
+use crate::settings::{OpenSettings, SERVER, SettingsGear};
 use crate::transition::{SwitchApp, Switching};
-use crate::update::UpdateReady;
+use crate::update::{BuildFailed, UpdateReady};
 use crate::{ActiveApp, AppId, Apps, MoveApp};
 
 /// The rail's root.
@@ -52,6 +54,11 @@ pub struct NewAppButton;
 #[derive(Component)]
 pub struct UpdateButton;
 
+/// The button at the [`RailFoot`], under the update notice, that says the server's newest commit failed to build,
+/// shown from the failure until a build succeeds, and opens the settings' Server page, which says why.
+#[derive(Component)]
+pub struct BuildFailedButton;
+
 /// The bell at the [`RailFoot`], over the gear, that opens the notifications' panel, shown in a shell with a connection.
 /// It carries [`NotificationBell`].
 #[derive(Component)]
@@ -61,7 +68,7 @@ pub struct BellButton;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AppCount(pub AppId);
 
-/// The gear at the [`RailFoot`], under Ask, the update notice and the bell, that opens the settings.
+/// The gear at the [`RailFoot`], under Ask, the update notice, the failed build and the bell, that opens the settings.
 #[derive(Component)]
 pub struct SettingsButton;
 
@@ -78,13 +85,14 @@ impl Plugin for RailUiPlugin {
         app.add_systems(Startup, spawn_rail)
             .add_observer(on_open)
             .add_observer(on_reordered)
-            .add_systems(Update, (order_rail, mark_shown, show_update, show_ask, show_bell));
+            .add_observer(on_build_failed)
+            .add_systems(Update, (order_rail, mark_shown, show_update, show_build_failed, show_ask, show_bell));
     }
 }
 
 /// The rail, its items in the order of the apps, a list the person can reorder, each with the count of its unread
 /// notifications over its corner, then the plus asking for a new app and the foot with Ask, the update notice, the
-/// bell and the gear, which aren't part of the list. Each is put down at once (`spawn_scene`), so the foot comes after
+/// failed build, the bell and the gear, which aren't part of the list. Each is put down at once (`spawn_scene`), so the foot comes after
 /// the items and its buttons' nodes are there to hide before the first frame is drawn.
 fn spawn_rail(mut commands: Commands, apps: Res<Apps>) {
     if !apps.has_rail() {
@@ -108,6 +116,9 @@ fn spawn_rail(mut commands: Commands, apps: Res<Apps>) {
     let update =
         bsn! { @tool_button(Icon::RefreshCw, "Update ready", ButtonKind::Primary) Node { display: Display::None } };
     commands.spawn_scene(update).insert((UpdateButton, ChildOf(foot)));
+    let failed =
+        bsn! { @tool_button(Icon::TriangleAlert, "Build failed", ButtonKind::Danger) Node { display: Display::None } };
+    commands.spawn_scene(failed).insert((BuildFailedButton, ChildOf(foot)));
     let bell = bsn! { @tool_button(Icon::Bell, BELL_HINT, ButtonKind::Plain) Node { display: Display::None } };
     commands.spawn_scene(bell).insert((BellButton, NotificationBell, ChildOf(foot)));
     let gear = tool_button(Icon::Settings, "Settings", ButtonKind::Plain);
@@ -161,6 +172,35 @@ fn show_update(
                 hint.0.clone_from(&words);
             }
         }
+    }
+}
+
+/// Shows the failed build's button while the server's newest commit failed to build, and says on it which commit and
+/// what the builder does next (when it tries again, where the window is), in place. A shell the launcher didn't start never shows it.
+fn show_build_failed(
+    failed: Option<Res<BuildFailed>>,
+    clock: Option<Res<Clock>>,
+    buttons: Query<Entity, With<BuildFailedButton>>,
+    mut nodes: Query<&mut Node>,
+    mut hints: Query<&mut Hint, With<BuildFailedButton>>,
+) {
+    let shown = failed.as_ref().and_then(|f| f.0.as_ref());
+    for button in &buttons {
+        set_display(&mut nodes, button, shown.is_some());
+    }
+    if let Some(shown) = shown.filter(|_| failed.as_ref().is_some_and(|f| f.is_changed())) {
+        let words = shown.hint(&clock.map_or_else(jiff::Zoned::now, |c| c.now()));
+        for mut hint in &mut hints {
+            if hint.0 != words {
+                hint.0.clone_from(&words);
+            }
+        }
+    }
+}
+
+fn on_build_failed(activate: On<Activate>, buttons: Query<(), With<BuildFailedButton>>, mut commands: Commands) {
+    if buttons.contains(activate.entity) {
+        commands.trigger(OpenSettings { page: Some(SERVER) });
     }
 }
 
@@ -270,12 +310,12 @@ mod tests {
     }
 
     fn hint(app: &mut App) -> (Entity, String) {
+        hint_of::<UpdateButton>(app)
+    }
+
+    fn hint_of<M: Component>(app: &mut App) -> (Entity, String) {
         let world = app.world_mut();
-        world
-            .query_filtered::<(Entity, &Hint), With<UpdateButton>>()
-            .single(world)
-            .map(|(e, h)| (e, h.0.clone()))
-            .unwrap()
+        world.query_filtered::<(Entity, &Hint), With<M>>().single(world).map(|(e, h)| (e, h.0.clone())).unwrap()
     }
 
     fn foot(app: &mut App) -> (Entity, Vec<Entity>) {
@@ -297,7 +337,12 @@ mod tests {
         let (ask, _) = shown::<AskButton>(&mut app);
         let (gear, display) = shown::<SettingsButton>(&mut app);
         let (bell, bell_shown) = shown::<BellButton>(&mut app);
-        assert_eq!(buttons, [ask, button, bell, gear], "Ask above the update, the bell, and the gear last");
+        let (failed, _) = shown::<BuildFailedButton>(&mut app);
+        assert_eq!(
+            buttons,
+            [ask, button, failed, bell, gear],
+            "Ask above the update, the failed build under it, the bell, and the gear last"
+        );
         assert_eq!(bell_shown, Display::None, "no bell without a connection");
         assert_eq!(display, Display::Flex, "the gear always shows");
 
@@ -310,6 +355,69 @@ mod tests {
         app.world_mut().resource_mut::<UpdateReady>().0 = Some(Newer::new("c", &[], 0));
         app.update();
         assert_eq!(hint(&mut app), (button, "Update ready".into()), "an older server says no changes");
+    }
+
+    #[test]
+    fn a_failed_build_shows_in_place_through_its_retry_until_a_build_succeeds_and_opens_the_server_page() {
+        use trailhead_model::shell::{BuildError, ShellBuild};
+
+        use crate::settings::SettingsShown;
+        use crate::update::BuildReply;
+
+        let shell = ShellPlugin::new().with(Fake(NOTES)).with(Fake(MAPS)).built_as(Some("a".into()));
+        let mut app = crate::testing::windowed(shell);
+        let answer = |app: &mut App, building: Option<&str>, current: &str, failed: Option<&str>| {
+            let error = failed.map(|rev| BuildError {
+                rev: rev.into(),
+                message: "cargo metadata failed".into(),
+                output: "error: not trusted".into(),
+                at: "2026-12-03T08:00:00Z".parse().unwrap(),
+            });
+            let build = ShellBuild {
+                configured: true,
+                current: Some(current.into()),
+                building: building.map(Into::into),
+                error,
+                ..default()
+            };
+            app.world_mut().write_message(BuildReply(Ok(build)));
+            app.update();
+        };
+        let (button, display) = shown::<BuildFailedButton>(&mut app);
+        assert_eq!(display, Display::None, "hidden while nothing failed");
+
+        answer(&mut app, None, "a", Some("e5dc3d4aa"));
+        assert_eq!(shown::<BuildFailedButton>(&mut app), (button, Display::Flex), "the same entity, shown");
+        assert_eq!(
+            hint_of::<BuildFailedButton>(&mut app),
+            (button, "The build of e5dc3d4 failed; it will be tried again".into())
+        );
+        assert_eq!(shown::<UpdateButton>(&mut app).1, Display::None, "nothing newer to restart onto");
+
+        answer(&mut app, Some("e5dc3d4aa"), "a", Some("e5dc3d4aa"));
+        assert_eq!(
+            shown::<BuildFailedButton>(&mut app),
+            (button, Display::Flex),
+            "still shown while it is tried again"
+        );
+        assert_eq!(
+            hint_of::<BuildFailedButton>(&mut app),
+            (button, "The build of e5dc3d4 failed; it is being tried again now".into())
+        );
+
+        answer(&mut app, Some("f00ba12bb"), "a", Some("e5dc3d4aa"));
+        assert_eq!(
+            hint_of::<BuildFailedButton>(&mut app),
+            (button, "The build of e5dc3d4 failed; the newer f00ba12 is building now".into())
+        );
+
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+        assert_eq!(app.world().resource::<SettingsShown>().page(), Some(crate::settings::SERVER), "where it says why");
+
+        answer(&mut app, None, "f00ba12bb", None);
+        assert_eq!(shown::<BuildFailedButton>(&mut app), (button, Display::None), "gone once a build succeeds");
+        assert_eq!(shown::<UpdateButton>(&mut app).1, Display::Flex, "and the newer build is offered");
     }
 
     #[test]

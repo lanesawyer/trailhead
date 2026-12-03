@@ -87,7 +87,9 @@ pub use notifications_panel::{
     BellCount, CardPart, EmptyLine, FilterPick, MarkAllRead, MarkOne, NotificationCard, NotificationFilter,
     NotificationList, NotificationsPanel, OpenNotifications, PanelNotice, ShowOlderButton,
 };
-pub use rail::{AppCount, AskButton, BellButton, NewAppButton, OpenApp, Rail, SettingsButton, UpdateButton};
+pub use rail::{
+    AppCount, AskButton, BellButton, BuildFailedButton, NewAppButton, OpenApp, Rail, SettingsButton, UpdateButton,
+};
 pub use store::LocalStore;
 pub use view::RememberView;
 pub use window::{Shell, ThemeFile, theme_from_word, theme_word};

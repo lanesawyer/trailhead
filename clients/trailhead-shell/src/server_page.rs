@@ -6,7 +6,9 @@
 //! - **Waiting for a restart**, shown while the file says something the running server doesn't do: what waits, and
 //!   the command that restarts the server, with a copy button.
 //! - **Window builds** (`[shell]`): the apps repo, the build profile, the jobs and how often the builder looks, each a
-//!   field, and what the builder is doing now. Then the section's notice and its Save.
+//!   field, and what the builder is doing now. When the newest commit failed to build, until a build succeeds, the
+//!   failure: its message and the last lines of cargo's output (the rail's failed-build button opens this page).
+//!   Then the section's notice and its Save.
 //! - **Factory** (`[factory]`): the repos it runs (a list to add to and take from), whether it runs, and the usage
 //!   pauses. Then its notice and Save.
 //! - **The file**: where it is, with a copy button, and that the server reads it when it starts.
@@ -22,14 +24,14 @@ use bevy::ui_widgets::{Activate, ValueChange};
 use trailhead_ui::{
     ButtonKind, InitialText, Notice, SettingNote, Tone, UiPlace, ValueList, ValuesEdited, button, copy_block, extent,
     notice, row, set_display, set_text, setting, setting_toggle, size, spawn_settings_section, text, text_input,
-    value_list,
+    text_mono, text_toned, token, value_list,
 };
 
 use crate::ask::offline_reason;
 use crate::connection::{Connection, ConnectionStatus};
 use crate::server_settings::{
-    Gate, Load, LoadServerSettings, SaveServerSettings, Section, ServerSettings, build_text, restart_command,
-    restart_how, waiting_text,
+    FAILURE_NOTE, Gate, Load, LoadServerSettings, SaveServerSettings, Section, ServerSettings, build_text,
+    failure_text, restart_command, restart_how, waiting_text,
 };
 
 /// A part of the page that shows something.
@@ -50,6 +52,12 @@ pub enum ServerPart {
     Loaded,
     /// The line about what the builder is doing.
     BuildState,
+    /// The last failed build's setting, hidden while there is none.
+    Failure,
+    /// What the failed build's message says.
+    FailureMessage,
+    /// The last lines of the failed build's output.
+    FailureOutput,
     /// The factory's settings, hidden when there are none to show.
     FactoryRows,
     /// Why there are no factory settings to show.
@@ -159,6 +167,13 @@ pub(crate) fn server_page(In(page): In<Entity>, settings: Res<ServerSettings>, m
     }
     let state = bsn_list! { @text("", size::BODY) ServerPart::BuildState };
     commands.spawn_scene(setting("Builds now", "", state)).insert(ChildOf(builds.rows));
+    let failure = bsn_list! {
+        @text_toned("", size::BODY, token::STATUS_DANGER) ServerPart::FailureMessage
+        -- @text_mono("", size::SECONDARY, token::TEXT_DIM) ServerPart::FailureOutput
+    };
+    commands
+        .spawn_scene(setting("Last build failed", FAILURE_NOTE, failure))
+        .insert((ServerPart::Failure, ChildOf(builds.rows)));
     save_row(&mut commands, builds.rows, Section::Builds);
 
     let factory = spawn_settings_section(&mut commands, "Factory");
@@ -402,7 +417,18 @@ fn show_parts(
             }
             ServerPart::Waiting => waiting.clone().unwrap_or_default(),
             ServerPart::RestartCommand => config.map(|c| restart_command(c.foreground).to_string()).unwrap_or_default(),
+            ServerPart::Failure => {
+                set_display(&mut nodes, entity, failure_text(settings.build.as_ref()).is_some());
+                continue;
+            }
             ServerPart::BuildState => build_text(settings.build.as_ref()),
+            ServerPart::FailureMessage => failure_text(settings.build.as_ref()).unwrap_or_default(),
+            ServerPart::FailureOutput => settings
+                .build
+                .as_ref()
+                .and_then(|b| b.error.as_ref())
+                .map(|e| e.output.trim_end().to_string())
+                .unwrap_or_default(),
             ServerPart::Path => config.map(|c| c.path.clone()).unwrap_or_default(),
             ServerPart::Status | ServerPart::Problem | ServerPart::FactoryAbsent => continue,
         };
@@ -599,6 +625,47 @@ mod tests {
         let (notice, _) = section(&mut app, Section::Builds);
         assert_eq!(notice, Notice::new(Tone::Danger, "The server refused this: [shell] jobs must be at least 1"));
         assert_eq!(typed(&app, jobs), "4", "what was typed stays");
+    }
+
+    #[test]
+    fn a_failed_build_shows_its_message_and_output_until_a_build_succeeds() {
+        use trailhead_model::shell::{BuildError, ShellBuild};
+
+        let mut app = app();
+        let part = |app: &mut App, wanted: ServerPart| {
+            let world = app.world_mut();
+            let (entity, _) = world.query::<(Entity, &ServerPart)>().iter(world).find(|(_, p)| **p == wanted).unwrap();
+            let text = world.get::<Text>(entity).map(|t| t.0.clone());
+            (world.get::<Node>(entity).unwrap().display != Display::None, text)
+        };
+        assert!(!part(&mut app, ServerPart::Failure).0, "hidden while nothing failed");
+        let error = BuildError {
+            rev: "e5dc3d4aa".into(),
+            message: "cargo metadata failed".into(),
+            output: "mise ERROR not trusted\n".into(),
+            at: "2026-12-03T08:00:00Z".parse().unwrap(),
+        };
+        let failed = ShellBuild {
+            configured: true,
+            current: Some("0123456789".into()),
+            building: Some("e5dc3d4aa".into()),
+            error: Some(error),
+            ..Default::default()
+        };
+        app.world_mut().resource_mut::<ServerSettings>().build = Some(failed);
+        settle(&mut app);
+        assert!(part(&mut app, ServerPart::Failure).0, "shown while it is tried again");
+        assert_eq!(part(&mut app, ServerPart::BuildState).1.unwrap(), "Building e5dc3d4");
+        assert_eq!(
+            part(&mut app, ServerPart::FailureMessage).1.unwrap(),
+            "The build of e5dc3d4 failed: cargo metadata failed"
+        );
+        assert_eq!(part(&mut app, ServerPart::FailureOutput).1.unwrap(), "mise ERROR not trusted");
+
+        let built = ShellBuild { configured: true, current: Some("e5dc3d4aa".into()), ..Default::default() };
+        app.world_mut().resource_mut::<ServerSettings>().build = Some(built);
+        settle(&mut app);
+        assert!(!part(&mut app, ServerPart::Failure).0, "gone once a build succeeds");
     }
 
     #[test]

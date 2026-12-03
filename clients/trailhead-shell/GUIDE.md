@@ -948,7 +948,7 @@ The person's order is kept (`rail_order` in `shell.json`) and applied over the b
 longer given drops out of it, and a new one goes at the end, in the order given. Everything that follows the rail
 follows it too: which way a switch's cover travels, the apps' settings pages, the About page's list.
 `trailhead_shell::MoveApp { app, to }` moves an app as a drag does, and `Apps` is always in the rail's order. The
-rail's foot (Ask, the update notice, the bell, the gear) is not part of the list. `Shell::new(dir)` keeps what the window remembers on this machine under `dir` (the
+rail's foot (Ask, the update notice, the failed build, the bell, the gear) is not part of the list. `Shell::new(dir)` keeps what the window remembers on this machine under `dir` (the
 theme picked, in `theme`, and each app's `LocalStore`, under `apps/`); `NetConfig::from_env` puts that under `shell` in
 Trailhead's config directory, or `TRAILHEAD_SHELL_DIR`. `Shell::run` opens the window (titled Trailhead, with the app
 id `trailhead` and its icon), adds Bevy's default plugins, the kit's `ThemePlugin` with every app's `paint` applied and
@@ -957,14 +957,17 @@ its `UiPlugin`, then the `ShellPlugin` with the apps, and runs until the window 
 `trailhead app` runs. Started that way (`TRAILHEAD_SHELL_BUILD` names the build), the shell shows an update notice at
 the foot of the rail when a newer build is ready. Pressing it opens a panel listing the commits the newer build brings,
 whose Restart ends `Shell::run` with the restart code the launcher answers; a binary needs nothing of its own for this,
-as long as it ends by calling `Shell::run`.
+as long as it ends by calling `Shell::run`. Under the update notice, while the server's newest commit failed to build
+(from the failure until a build succeeds, through its retries), the rail shows a warning in the danger color whose hint
+names the commit and when it is tried again; pressing it opens the settings on the Server page, which shows the
+failure's message and the end of cargo's output.
 
 While the connection is live and the server has an apps repo (`[shell] repo`), the foot of the rail also holds an Ask
 button, above the update notice; under them is the bell (section 6, "Notifications"), in any shell with a connection,
 and under it all the gear that opens the settings (section 2, "Settings pages"). Ask opens a form for asking for a change to one of the apps the server's factory
 builds (the projects pointed at the apps repo) or for a new app, which the server turns into a graded task, or a new
 project and its first task (`docs/app-platform.md`, "Asking for an app"). Nothing of it is an app's: a shell with one
-app has no rail, and so no Ask and no update notice, and its bell and gear are the app's to place.
+app has no rail, and so no Ask, no update notice and no failed build, and its bell and gear are the app's to place.
 
 ## 10. Views
 

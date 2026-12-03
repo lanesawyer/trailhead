@@ -1,5 +1,6 @@
 //! The shell's own chrome drawn to PNGs, named `shell-<view>-<theme>`: the rail holding two apps with its plus, Ask
-//! and update buttons and the bell with its counts, the Ask forms in both themes (a change to be planned first, a new
+//! and update buttons and the bell with its counts, the rail with the newest commit's build failed and its hint shown
+//! (`rail-build-failed`), the Server page that button opens (`settings-server-failed`), the Ask forms in both themes (a change to be planned first, a new
 //! app, and the answer to a planned ask), the update panel listing what a newer build brings, the bell's panel listing
 //! notifications (`notifications`, the unread ones, `notifications-all`, and `notifications-focus` with focus on), the
 //! Notifications settings page (`settings-notifications`), the Connectors page (`settings-connectors`, as read,
@@ -17,7 +18,9 @@ use std::time::Duration;
 
 use bevy::camera::NormalizedRenderTarget;
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerDrag, PointerDragEnd, PointerDragStart, PointerPress, PointerRelease};
+use bevy::picking::events::{
+    Pointer, PointerDrag, PointerDragEnd, PointerDragStart, PointerEnter, PointerPress, PointerRelease,
+};
 use bevy::picking::pointer::{Location, PointerId};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -41,10 +44,10 @@ use trailhead_shell::testing::fill;
 use trailhead_shell::testing::shot::{ShotApp, ShotOptions, ShotTheme, shot, shot_with};
 use trailhead_shell::testing::{Other, set_connection, settle, show};
 use trailhead_shell::transition::{AppTransition, CoverFrame, Phase, Switching, TransitionKind};
-use trailhead_shell::update::{Newer, UpdateReady};
+use trailhead_shell::update::{BuildFailed, Failed, Newer, UpdateReady};
 use trailhead_shell::{
-    ActiveApp, AppId, Apps, AskButton, BellButton, FilterPick, Manifest, NewAppButton, OpenApp, ShellApp, ShellPlugin,
-    UpdateButton,
+    ActiveApp, AppId, Apps, AskButton, BellButton, BuildFailedButton, FilterPick, Manifest, NewAppButton, OpenApp,
+    ShellApp, ShellPlugin, UpdateButton,
 };
 use trailhead_ui::Picked;
 use trailhead_ui::{
@@ -404,6 +407,43 @@ fn live_with_news(shot: &mut ShotApp) {
     settle(shot);
 }
 
+/// A build of the newest commit that failed, and is due to be tried again.
+fn build_error() -> trailhead_model::shell::BuildError {
+    let output = "    Updating crates.io index\n\
+         mise ERROR Config files in ~/.local/share/trailhead/shell/src/mise.toml are not trusted.\n\
+         Trust them with `mise trust`. See https://mise.jdx.dev/cli/trust.html for more information.\n\
+         mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n";
+    trailhead_model::shell::BuildError {
+        rev: "e5dc3d4f00ba12".into(),
+        message: "cargo metadata failed: exit status: 1".into(),
+        output: output.into(),
+        at: "2026-11-27T17:42:00Z".parse().unwrap(),
+    }
+}
+
+/// The rail with the newest commit's build failed and its button's hint showing, as the pointer over it shows it,
+/// a minute after the failure.
+fn build_failed(shot: &mut ShotApp) {
+    let failed = build_error().at;
+    let now = failed + jiff::SignedDuration::from_mins(1);
+    shot.world_mut().insert_resource(Clock::new(move || now.to_zoned(jiff::tz::TimeZone::UTC)));
+    shot.world_mut().insert_resource(UpdateReady(None));
+    let retry_at = Some(failed + jiff::SignedDuration::from_mins(5));
+    shot.world_mut().insert_resource(BuildFailed(Some(Failed { error: build_error(), building: None, retry_at })));
+    settle(shot);
+    let world = shot.world_mut();
+    let button = world.query_filtered::<Entity, With<BuildFailedButton>>().single(world).unwrap();
+    let location = Location { target: NormalizedRenderTarget::None { width: 1, height: 1 }, position: Vec2::ZERO };
+    world.trigger(PointerEnter {
+        entity: button,
+        pointer: Pointer::new(PointerId::Mouse, location),
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        is_in_bounds: true,
+    });
+    settle(shot);
+    save(shot, "rail-build-failed");
+}
+
 /// Starts the Ask form afresh holding `draft`, as if typed.
 fn draft(shot: &mut ShotApp, draft: impl FnOnce(&mut AskForm)) {
     let mut form = shot.world_mut().resource_mut::<AskForm>();
@@ -608,6 +648,25 @@ fn server(shot: &mut ShotApp) {
     });
     save(shot, "settings-server-saved");
     close_modals(shot);
+
+    let failed = trailhead_model::shell::ShellBuild {
+        configured: true,
+        current: Some("4567def0123".into()),
+        error: Some(build_error()),
+        ..Default::default()
+    };
+    edit(shot, &|s| {
+        s.builds_save = SectionState::default();
+        s.answered(server_config(), Some(failed.clone()));
+    });
+    shot.world_mut().insert_resource(BuildFailed(Some(Failed {
+        error: build_error(),
+        building: None,
+        retry_at: None,
+    })));
+    press::<BuildFailedButton>(shot);
+    save(shot, "settings-server-failed");
+    close_modals(shot);
 }
 
 /// Three connectors as a server shows them: one that ran well, one whose runs fail and whose secret isn't set, and
@@ -722,6 +781,9 @@ fn shots() {
     notifications(&mut shot);
     close_modals(&mut shot);
     appearance(&mut shot);
+    close_modals(&mut shot);
+    shot.set_text_size(TextSize::nearest(100));
+    build_failed(&mut shot);
     drop(shot);
 
     // The connect panel is drawn only by a shell told how to connect, so this one adds it by hand.
