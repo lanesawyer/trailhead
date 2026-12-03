@@ -10,14 +10,15 @@ use trailhead_ui::set_text;
 
 use super::basecamp::Camps;
 use super::climb::PointedAt;
-use super::hikers::{ClimbTo, HikerHover, HikerOf};
+use super::hikers::{ClimbTo, HikerHover, HikerOf, Waits};
 use super::mesh::{FLAG_TOP, HIKER_HEIGHT};
 use super::orbit::Orbit;
 use super::projects::Shown;
 use super::{Framing, PeakCamera, PeakPart};
 use crate::factory::Run;
 use crate::map::MapPanel;
-use crate::widgets::{Keyed, Size, Surface, TextTone, Token, size, space, text_toned, token};
+use crate::widgets::{Keyed, Size, Surface, TextTone, Token, size, space, status_tone, text_toned, token};
+use trailhead_model::Status;
 
 /// The layer over the scene the labels are placed in.
 #[derive(Component)]
@@ -59,11 +60,15 @@ const OVER_MILESTONE: f32 = 1.0;
 /// How high over the middle of a camp its target is named.
 const OVER_CAMP: f32 = 2.4;
 
-/// What a hiker's label says: its task and spend; a parked one, that it waits on an answer, in the warning tone; and
-/// under the pointer, its phase, steps and last tool too.
-pub fn hiker_words(key: &str, run: Option<&RunStatus>, parked: bool, pointed: bool) -> (String, Token) {
-    if parked {
-        return (format!("{key} · waiting on an answer"), token::STATUS_WARN);
+/// What a hiker's label says: its task and spend; one waiting, on what, a person in the tone of what they owe it;
+/// and under the pointer, its phase, steps and last tool too.
+pub fn hiker_words(key: &str, run: Option<&RunStatus>, waits: Waits, pointed: bool) -> (String, Token) {
+    match waits {
+        Waits::No => {}
+        Waits::Answer => return (format!("{key} · waiting on an answer"), token::STATUS_WARN),
+        Waits::Person => return (format!("{key} · waiting on your review"), status_tone(Status::InReview)),
+        Waits::Review => return (format!("{key} · in review"), token::TEXT_DIM),
+        Waits::Merge => return (format!("{key} · approved, merging"), token::TEXT_DIM),
     }
     let Some(run) = run else { return (key.to_string(), token::TEXT) };
     let spend = format!("${:.2}", run.spend.as_dollars());
@@ -110,7 +115,7 @@ fn wanted(
     for (HikerOf(key), at, to) in on_trail {
         let run = runs.iter().find(|r| r.status.task.0 == *key).map(|r| &r.status);
         let pointed = hiker.0.as_ref() == Some(key);
-        let (words, tone) = hiker_words(key, run, to.parked, pointed);
+        let (words, tone) = hiker_words(key, run, to.waits, pointed);
         let rank = if pointed { 0 } else { 2 };
         let at = LabelAt { at: at.translation + Vec3::Y * HIKER_HEIGHT, anchor: Anchor::Beside, rank };
         out.push((format!("hiker/{key}"), LabelModel { words, size: size::SMALL, tone, at }));
@@ -279,9 +284,11 @@ mod tests {
             started: 0,
             phase_started: 0,
         };
-        assert_eq!(hiker_words("T-1", Some(&run), false, false), ("T-1 · $1.87".into(), token::TEXT));
-        assert_eq!(hiker_words("T-1", Some(&run), false, true).0, "T-1 · checks · 42 steps · $1.87 · Bash");
-        assert_eq!(hiker_words("T-1", None, true, false), ("T-1 · waiting on an answer".into(), token::STATUS_WARN));
+        assert_eq!(hiker_words("T-1", Some(&run), Waits::No, false), ("T-1 · $1.87".into(), token::TEXT));
+        assert_eq!(hiker_words("T-1", Some(&run), Waits::No, true).0, "T-1 · checks · 42 steps · $1.87 · Bash");
+        let parked = hiker_words("T-1", None, Waits::Answer, false);
+        assert_eq!(parked, ("T-1 · waiting on an answer".into(), token::STATUS_WARN));
+        assert_eq!(hiker_words("T-1", None, Waits::Person, false).0, "T-1 · waiting on your review");
     }
 
     #[test]

@@ -135,8 +135,8 @@ fn factory() -> FactoryItem {
     FactoryItem(FactoryUpdate::Snapshot(vec![RepoSnapshot { repo: "o/r".into(), snapshot }]))
 }
 
-/// Runs in every phase, so the hikers stand at five heights on TRAIL's peak, two of them in one phase, a run on each
-/// of two other projects' peaks, and OPS-1 parked on a question; each run in a sandbox, on Sprites or on Docker, with
+/// Runs in every phase, so the hikers stand at five heights on TRAIL's peak, a run on each of two other projects'
+/// peaks, TRAIL-3 at the gate waiting on a person's review (its run over), and OPS-1 parked on a question; each run in a sandbox, on Sprites or on Docker, with
 /// a few idle, one paused for OPS-1 and one broken, so both basecamps show every kind of tent.
 fn climbing() -> FactoryItem {
     let run = |task: &str, phase, sandbox: &str| RunStatus {
@@ -177,15 +177,16 @@ fn climbing() -> FactoryItem {
         vec![
             run("TRAIL-2", RunPhase::Preparing { cold: false }, "trail-2-a1"),
             run("TRAIL-7", RunPhase::Agent, "trail-7-a1"),
-            run("TRAIL-3", RunPhase::Checks, "trail-3-a1"),
             run("TRAIL-4", RunPhase::Checks, "trail-4-a1"),
+            run("TRAIL-1", RunPhase::Checks, "trail-1-a1"),
             run("TRAIL-6", RunPhase::Reviewing, "trail-6-a1"),
         ],
         vec![
             busy("trail-2-a1", "sprites", "TRAIL-2"),
             busy("trail-7-a1", "sprites", "TRAIL-7"),
-            busy("trail-3-a1", "sprites", "TRAIL-3"),
+            sandbox("trail-3-a1", "sprites", SandboxState::Idle, None),
             busy("trail-4-a1", "sprites", "TRAIL-4"),
+            busy("trail-1-a1", "sprites", "TRAIL-1"),
             busy("trail-6-a1", "sprites", "TRAIL-6"),
             sandbox("pool-1", "sprites", SandboxState::Idle, None),
             sandbox("pool-2", "sprites", SandboxState::Broken, None),
@@ -343,8 +344,8 @@ fn shots() {
     let trail = shot.world().resource::<Shown>().range.peak("TRAIL").map(|p| p.spot.center).unwrap();
     look_at_peak(&mut shot, trail);
     save(&mut shot, "peak-trail");
-    // The pointer on TRAIL-3, which says more of its run, and on the cairn where checks begin, which names it.
-    shot.world_mut().resource_mut::<HikerHover>().0 = Some("TRAIL-3".into());
+    // The pointer on TRAIL-4, which says more of its run, and on the cairn where checks begin, which names it.
+    shot.world_mut().resource_mut::<HikerHover>().0 = Some("TRAIL-4".into());
     let cairn = {
         let world = shot.world_mut();
         let mut q = world.query::<(&MilestoneOf, &GlobalTransform)>();

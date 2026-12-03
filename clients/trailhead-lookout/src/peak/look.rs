@@ -34,6 +34,7 @@ pub(super) struct Look {
     pub stone: Handle<StandardMaterial>,
     pub flag: Handle<StandardMaterial>,
     pub flare: Handle<StandardMaterial>,
+    pub beacon: Handle<StandardMaterial>,
     pub fire: Handle<StandardMaterial>,
     tents: [Handle<StandardMaterial>; 5],
     pub hiker_mesh: Handle<Mesh>,
@@ -65,6 +66,7 @@ impl Look {
             stone: make(token::PEAK_CAIRN, 0.0, false),
             flag: make(token::FILL_ACCENT, FLAG_GLOW, false),
             flare: make(token::STATUS_WARN, FLARE_GLOW, true),
+            beacon: make(token::FILL_ACCENT, FLARE_GLOW, true),
             fire: make(token::PEAK_FIRE, FIRE_GLOW, true),
             tents: [
                 make(token::PEAK_TENT, 0.0, false),

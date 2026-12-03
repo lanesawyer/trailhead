@@ -7,7 +7,7 @@ use trailhead_factory::RunPhase;
 use crate::factory::project_of;
 
 /// How far up the trail a run in `phase` stands, `0` the foot and `1` the summit. The summit is left for the merge
-/// and the stretch below it for the gate, which the spike doesn't place yet.
+/// and the stretch below it for the gate.
 pub fn distance(phase: RunPhase) -> f32 {
     match phase {
         RunPhase::Preparing { .. } => 0.06,
@@ -21,6 +21,31 @@ pub fn distance(phase: RunPhase) -> f32 {
 /// How far behind the one ahead of it a run in the same phase stands, so two never overlap.
 const BEHIND: f32 = 0.035;
 
+/// Where on the trail a hiker stands: its run's phase, or the gate, where a task whose run is over waits in review.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Station {
+    Run(RunPhase),
+    Gate,
+}
+
+impl Station {
+    pub fn distance(self) -> f32 {
+        match self {
+            Station::Run(phase) => distance(phase),
+            Station::Gate => GATE - GATE_AHEAD,
+        }
+    }
+}
+
+impl From<RunPhase> for Station {
+    fn from(phase: RunPhase) -> Self {
+        Station::Run(phase)
+    }
+}
+
+/// How far below the gate a task waiting at it stands.
+const GATE_AHEAD: f32 = 0.02;
+
 /// A hiker on a trail: its task, the project whose peak it climbs, and how far along it stands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hiker {
@@ -31,9 +56,10 @@ pub struct Hiker {
 
 /// Each run as a hiker on its task's project's trail, at its phase's distance; runs on one trail in the same phase
 /// stand one behind another in the order of their keys. A run whose key names no project has no trail to climb.
-pub fn hikers<'a>(runs: impl IntoIterator<Item = (&'a str, RunPhase)>) -> Vec<Hiker> {
-    let mut runs: Vec<(&str, &str, RunPhase)> =
-        runs.into_iter().filter_map(|(key, phase)| Some((project_of(key)?, key, phase))).collect();
+pub fn hikers<'a, S: Into<Station>>(runs: impl IntoIterator<Item = (&'a str, S)>) -> Vec<Hiker> {
+    let distance = Station::distance;
+    let mut runs: Vec<(&str, &str, Station)> =
+        runs.into_iter().filter_map(|(key, at)| Some((project_of(key)?, key, at.into()))).collect();
     runs.sort_by(|a, b| a.0.cmp(b.0).then(distance(a.2).total_cmp(&distance(b.2))).then(a.1.cmp(b.1)));
     let mut out: Vec<Hiker> = Vec::with_capacity(runs.len());
     let mut behind = 0;
@@ -146,6 +172,15 @@ mod tests {
         }
         assert_eq!(marks.last().unwrap().marker, Marker::Flag);
         assert_eq!(marks.last().unwrap().distance, 1.0);
+    }
+
+    #[test]
+    fn a_task_at_the_gate_stands_above_every_phase_and_below_the_gate() {
+        let at = Station::Gate.distance();
+        assert!(PHASES.iter().all(|p| distance(*p) < at - BEHIND), "clear of the last phase's line");
+        assert!(at < GATE);
+        let line = hikers([("A-1", Station::Gate), ("A-2", Station::Gate), ("A-3", Station::Run(RunPhase::Agent))]);
+        assert_eq!(line.iter().filter(|h| h.distance >= at - BEHIND * 1.5).count(), 2, "both wait at the gate");
     }
 
     #[test]

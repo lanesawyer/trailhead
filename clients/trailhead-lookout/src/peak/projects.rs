@@ -86,9 +86,10 @@ pub(super) fn pick(
 ) {
     let held = campsites.iter().filter_map(|c| c.status.task.as_ref().map(|t| t.0.as_str()));
     let running: Vec<&str> = runs.iter().map(|r| r.status.task.0.as_str()).collect();
-    let parked = super::hikers::parked(tasks.iter().map(|t| &t.0), &running);
+    let waiting = super::hikers::waiting(tasks.iter().map(|t| &t.0), &running, |_| false);
+    let waiting = waiting.into_iter().map(|(k, _)| k);
     let busy: BTreeSet<String> =
-        running.iter().copied().chain(held).chain(parked).filter_map(project_of).map(String::from).collect();
+        running.iter().copied().chain(held).chain(waiting).filter_map(project_of).map(String::from).collect();
     let projects: Vec<&Project> = projects.iter().map(|p| &p.0).collect();
     let rows = rows(&projects, &choices, &busy);
     if rows == shown.rows {
