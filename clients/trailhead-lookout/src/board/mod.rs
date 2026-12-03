@@ -27,8 +27,8 @@ use crate::inspector::{Neighbours, Selection, Subject};
 use crate::search::{Deep, DeepHit};
 use crate::widgets;
 use crate::widgets::{
-    BadgeEdit, ButtonKind, ExternalLink, Hint, Icon, Keyed, Picked, ScrollBoth, SelectEdit, Token, badge, button,
-    card as card_shell, card_found, card_row, card_title, card_under, field, grade_tone, link_tool_button,
+    BadgeEdit, ButtonEdit, ButtonKind, ExternalLink, Hint, Icon, Keyed, Picked, ScrollBoth, SelectEdit, Token, badge,
+    button, card as card_shell, card_found, card_row, card_title, card_under, field, grade_tone, link_tool_button,
     priority_tone, select, space, status_label, token, tool_button,
 };
 

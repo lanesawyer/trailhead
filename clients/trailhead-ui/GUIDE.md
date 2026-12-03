@@ -84,7 +84,7 @@ is written `Into<String>` to save room.
 | `text_dim` | `text_dim(content: Into<String>, size: Size) -> impl Scene` | A label secondary to what is beside it. | `set_text`. |
 | `text_toned` | `text_toned(content: Into<String>, size: Size, tone: Token) -> impl Scene` | A label in a theme color (a warning line). | `set_text`; insert a new `TextTone` to recolor. |
 | `text_mono` | `text_mono(content: Into<String>, size: Size, tone: Token) -> impl Scene` | Monospace (Bevy's built-in Fira Mono): log lines, ids, code. | `set_text`; a new `TextTone`. |
-| `button_text` | `button_text(text: Into<String>) -> impl Scene` | A caption inside a hand-built button, in the button's own text color. Feathers' `label` keeps the window's text color on a primary or disabled button; this one follows the button. | `set_text`. |
+| `button_text` | `button_text(text: Into<String>) -> impl Scene` | A caption inside a hand-built button, in the button's own text color. Feathers' `label` keeps the window's text color on a primary or disabled button; this one follows the button. | `ButtonEdit::set_caption` on the button. |
 | `Size`, `size` | `size::SMALL` .. `size::TITLE`; `Size::px(self) -> f32` | The text scale (section 3). | |
 | `text_truncated` | `text_truncated(content: Into<String>, size: Size) -> impl Scene` | One line cut with an ellipsis to the room its row leaves it, growing to take that room: a list row's title beside its buttons. The row's width must come from outside it, as for `Truncated`. | Set its `Truncated`'s `full`. |
 | `Truncated` | `Truncated { full: String, size: Size }` (component) | A text cut with an ellipsis to the room its parent leaves beside its siblings. The parent's width must come from outside it (`flex_grow`, `min_width: px(0)`), or each cut narrows it again. | Set `full`, never the `Text`, which the kit rewrites. |
@@ -98,8 +98,9 @@ panel.
 
 | Item | Signature | What it is for | Updated by |
 | --- | --- | --- | --- |
-| `button` | `button(caption: Into<String>, icon: Option<Icon>, kind: ButtonKind) -> impl Scene` | A button with words, after an icon when given. | The caption is the button's descendant `Text`: walk `Children` and `set_text` it (the kit has no `ButtonEdit` yet). Disable with `InteractionDisabled`; the caption dims itself. |
+| `button` | `button(caption: Into<String>, icon: Option<Icon>, kind: ButtonKind) -> impl Scene` | A button with words, after an icon when given. | `ButtonEdit::set_caption(button, caption: &str)`, which writes only what differs. Disable with `InteractionDisabled`; the caption dims itself. |
 | `tool_button` | `tool_button(icon: Icon, hint: Into<String>, kind: ButtonKind) -> impl Scene` | An icon alone, with a `Hint` saying what it does. `Plain` on cards and lists, `Normal` in a toolbar. | Its `Hint`'s `.0`. |
+| `ButtonEdit`, `ButtonCaption` | system parameter; component | The caption's editor, and the marker on a button's words it finds (a `button`'s, a `menu_item`'s, a `link_button`'s, a `button_text`); an icon beside them is left alone. | |
 | `ButtonKind` | `Normal` (default), `Primary`, `Plain`, `Danger` | How much a button stands out. One `Primary` per surface (New task, Save); `Danger` for something destructive (cancel, revert): a normal button with its caption in the danger color; `Plain` has no background until hovered. | Fixed at spawn. |
 | `button_group` | `button_group(options: Vec<(String, Option<Icon>)>, chosen: Option<usize>) -> impl Scene` | Two to four short options side by side as one control, the chosen one primary (light, dark, desktop), or a short ladder of steps a person should see all of (a text size's eight). Each option is as wide as its caption and at least `extent::GROUP_OPTION_MIN`, so the group is as wide as what it says and never spans the surface; with more options than its room holds it wraps onto further rows, each rounded at its own ends. Pressing one triggers `Picked` on the group. | Set `ButtonGroup { chosen }` on the group's root. |
 | `ButtonGroup` | `ButtonGroup { chosen: Option<usize> }` (component) | A button group's state. | |
@@ -780,7 +781,7 @@ changed:
 - a text with `set_text`, a node with `patch_node` or `set_display`;
 - a select's chosen row and, only when its options changed, its rows, with `SelectEdit` (never while its popup is
   open: it returns `false` and you try again);
-- a chip's tone, words and hint with `ChipEdit`; a badge's words, icon, tone and whether it shows with `BadgeEdit`; a
+- a button's caption with `ButtonEdit`; a chip's tone, words and hint with `ChipEdit`; a badge's words, icon, tone and whether it shows with `BadgeEdit`; a
   noted nav item's caption, note and end with `NavEdit`;
 - a nav item's `NavItem { current }`, a check's `CheckCircle { checked }`, a button group's `ButtonGroup { chosen }`, a bar's `Progress`, a notice's
   `Notice`, an accordion's `Accordion { open }`, a truncated text's `Truncated { full }`;

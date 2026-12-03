@@ -16,7 +16,7 @@
 //!
 //! Which widget for what:
 //! - A button with words (and maybe an icon): [`button`]. Icon only, with a hint: [`tool_button`]. How much it
-//!   stands out: [`ButtonKind`].
+//!   stands out: [`ButtonKind`]. Its caption changed in place: [`ButtonEdit`].
 //! - Two to four short options side by side as one control: [`button_group`], its choice in [`ButtonGroup`]; observe
 //!   [`Picked`].
 //! - A button that opens a menu: [`spawn_icon_menu`], then fill its popup with [`menu_item`]s; [`close_menu_holding`] when
@@ -168,7 +168,7 @@ pub use appearance::{Appearance, ThemeChoice, ThemeColors, ThemePlugin};
 pub use badge::{BadgeEdit, BadgeIcon, BadgeLabel, badge};
 pub use bubble::{MessageEdit, MessagePart, Side, bubble, bubble_head, message};
 pub use button_group::{ButtonGroup, button_group};
-pub use buttons::{ButtonKind, button, button_text, tool_button};
+pub use buttons::{ButtonCaption, ButtonEdit, ButtonKind, button, button_text, tool_button};
 pub use canvas::{
     CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM, Canvas, CanvasContent, CanvasExtent, CanvasParts, CanvasPlugin, spawn_canvas,
 };

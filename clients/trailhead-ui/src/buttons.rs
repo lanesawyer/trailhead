@@ -8,15 +8,16 @@
 //! A button that opens a menu is [`super::spawn_icon_menu`], with its chevron. One that acts never has a chevron.
 //!
 //! What a press does is the caller's: put a component on the button and an observer of `Activate` for it, or `on(..)`
-//! after the scene.
+//! after the scene. A caption that changes (a toggle that says what it will do) is set in place with [`ButtonEdit`].
 
+use bevy::ecs::system::SystemParam;
 use bevy::feathers::controls::{ButtonVariant, FeathersButton, FeathersToolButton};
 use bevy::feathers::display::label;
 use bevy::feathers::tokens;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 
-use super::{Hint, Icon, TextTone, Token, button_icon, icon_text, space, token};
+use super::{Hint, Icon, TextTone, Token, button_icon, icon_text, set_text, space, token};
 
 /// A button's caption: feathers' own, pale over a button's gray and on the accent alike.
 pub(crate) const BUTTON_TEXT: Token = Token(tokens::BUTTON_TEXT);
@@ -74,6 +75,31 @@ pub(crate) fn toned_text(text: impl Into<String>, tone: Token) -> impl Scene {
         @label(text)
         TextTone({ tone.clone() })
         CaptionTone({ tone })
+        ButtonCaption
+    }
+}
+
+/// A button's words (a [`button`]'s, a [`super::menu_item`]'s, a [`button_text`]), which [`ButtonEdit`] rewrites. An
+/// icon beside them is not one.
+#[derive(Component, Clone, Default)]
+pub struct ButtonCaption;
+
+/// Changes a spawned button's caption in place, writing only when it differs: for a [`button`], a
+/// [`super::menu_item`], a [`super::link_button`] or a hand-built button whose words are a [`button_text`]. Its icon,
+/// kind and entity stay as they are.
+#[derive(SystemParam)]
+pub struct ButtonEdit<'w, 's> {
+    children: Query<'w, 's, &'static Children>,
+    captions: Query<'w, 's, &'static mut Text, With<ButtonCaption>>,
+}
+
+impl ButtonEdit<'_, '_> {
+    pub fn set_caption(&mut self, button: Entity, caption: &str) {
+        for e in self.children.iter_descendants(button) {
+            if let Ok(text) = self.captions.get_mut(e) {
+                set_text(text, caption);
+            }
+        }
     }
 }
 
@@ -146,7 +172,46 @@ pub fn tool_button(icon: Icon, hint: impl Into<String>, kind: ButtonKind) -> imp
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
+
+    #[test]
+    fn a_buttons_caption_is_set_in_place_and_its_icon_left_alone() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<Image>();
+        let button =
+            app.world_mut().commands().spawn_scene(button("Show closed", Some(Icon::Eye), ButtonKind::Normal)).id();
+        app.world_mut().flush();
+        app.update();
+        let texts = |app: &mut App| {
+            let world = app.world_mut();
+            let mut texts = world.query::<(Entity, &Text, Has<ButtonCaption>)>();
+            let found: Vec<(Entity, String, bool)> =
+                texts.iter(world).map(|(e, t, caption)| (e, t.0.clone(), caption)).collect();
+            found
+        };
+        let before = texts(&mut app);
+        assert_eq!(before.iter().filter(|(_, _, caption)| *caption).count(), 1, "{before:?}");
+        app.world_mut().run_system_once(move |mut edit: ButtonEdit| edit.set_caption(button, "Hide closed")).unwrap();
+        let after = texts(&mut app);
+        let entities = |found: &[(Entity, String, bool)]| found.iter().map(|(e, _, _)| *e).collect::<Vec<_>>();
+        assert_eq!(entities(&after), entities(&before), "nothing respawned");
+        for ((_, was, caption), (_, now, _)) in before.iter().zip(&after) {
+            let wanted = if *caption { "Hide closed" } else { was.as_str() };
+            assert_eq!(now, wanted, "only the caption changes");
+        }
+        app.update();
+        let tick = app.world().read_change_tick();
+        app.world_mut().run_system_once(move |mut edit: ButtonEdit| edit.set_caption(button, "Hide closed")).unwrap();
+        let world = app.world_mut();
+        let mut captions = world.query_filtered::<Ref<Text>, With<ButtonCaption>>();
+        let caption = captions.single(world).unwrap();
+        assert!(!caption.last_changed().is_newer_than(tick, world.read_change_tick()), "the same words aren't written");
+    }
 
     #[test]
     fn a_disabled_buttons_caption_dims_and_takes_its_tone_back_once_enabled() {

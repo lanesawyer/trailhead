@@ -105,9 +105,8 @@ pub(super) fn update_header(
     selects: Query<(Entity, &FilterSelect)>,
     toggle: Single<Entity, With<ClosedToggle>>,
     factory_toggle: Single<Entity, With<FactoryToggle>>,
-    children: Query<&Children>,
-    mut texts: Query<&mut Text>,
     mut edit: SelectEdit,
+    mut buttons: ButtonEdit,
     mut drawn: Local<Option<HeaderDrawn>>,
 ) {
     let now = HeaderDrawn { filter: filter.clone(), options: view.options.clone() };
@@ -119,15 +118,8 @@ pub(super) fn update_header(
         let (names, at) = select_state(*key, &filter, &view.options);
         settled &= edit.set(select, &names, at);
     }
-    for (toggle, caption) in [(*toggle, closed_caption(&filter)), (*factory_toggle, factory_caption(&filter))] {
-        for e in children.iter_descendants(toggle) {
-            if let Ok(mut text) = texts.get_mut(e)
-                && text.0 != caption
-            {
-                text.0 = caption.clone();
-            }
-        }
-    }
+    buttons.set_caption(*toggle, &closed_caption(&filter));
+    buttons.set_caption(*factory_toggle, &factory_caption(&filter));
     // A select that was open is looked at again next frame.
     *drawn = settled.then_some(now);
 }
