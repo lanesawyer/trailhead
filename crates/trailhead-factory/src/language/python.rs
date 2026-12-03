@@ -97,11 +97,7 @@ mod tests {
 
     #[test]
     fn the_python_interpreter_opens_github_then_pypi() {
-        assert_eq!(hosts_for_python(), [crate::daemon::GITHUB, PYPI].concat());
-    }
-
-    fn hosts_for_python() -> Vec<&'static str> {
-        Python.tool_hosts("", "python").unwrap().concat()
+        assert_eq!(Python.tool_hosts("", "python").unwrap().concat(), [crate::daemon::GITHUB, PYPI].concat());
     }
 
     #[test]

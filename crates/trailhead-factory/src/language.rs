@@ -25,9 +25,9 @@ pub trait Language: Send + Sync {
     /// The language's name, as its cargo feature is.
     fn name(&self) -> &'static str;
 
-    /// The hosts installing a mise tool needs (`docs/factory/sandbox.md`), as the lists to concatenate: `backend` is the part before `:` in the
-    /// tool key (`npm` in `npm:prettier`, empty for a core tool), `name` the core tool's name (empty with a backend).
-    /// `None` for a tool this language doesn't own.
+    /// The hosts installing a mise tool needs (`docs/factory/sandbox.md`), as the lists to concatenate: `backend` is the
+    /// part before `:` in the tool key (`npm` in `npm:prettier`, empty for a core tool), `name` the core tool's name
+    /// (empty with a backend). `None` for a tool this language doesn't own.
     fn tool_hosts(&self, _backend: &str, _name: &str) -> Option<&'static [&'static [&'static str]]> {
         None
     }
