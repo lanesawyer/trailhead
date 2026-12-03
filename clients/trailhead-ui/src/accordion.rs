@@ -360,6 +360,7 @@ pub(crate) fn pad_accordion_headers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::settle;
 
     #[test]
     fn the_caret_shows_whether_a_section_is_open() {
@@ -414,6 +415,103 @@ mod tests {
         assert_eq!(caret_glyph(&mut app), caret(true).glyph());
         let after: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
         assert_eq!(before, after, "toggling a section changes it in place");
+    }
+
+    fn caret_glyph(app: &mut App, section: Entity) -> String {
+        let toggle = app.world().get::<AccordionPieces>(section).unwrap().toggle;
+        let world = app.world_mut();
+        let caret = world.get::<Children>(toggle).unwrap().iter().find(|c| world.get::<AccordionCaret>(*c).is_some());
+        world.get::<Text>(caret.unwrap()).unwrap().0.clone()
+    }
+
+    #[test]
+    fn a_press_on_the_header_opens_the_section_and_another_closes_it() {
+        let mut app = app();
+        let parts = spawn_accordion(&mut app.world_mut().commands(), "Section", Fold::Open, SectionLevel::Group);
+        settle(&mut app);
+        let toggle = app.world().get::<AccordionPieces>(parts.section).unwrap().toggle;
+        let before: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
+        let state = |app: &mut App| {
+            let open = app.world().get::<Accordion>(parts.section).unwrap().open;
+            let shown = app.world().get::<Node>(parts.body).unwrap().display;
+            (open, shown, caret_glyph(app, parts.section))
+        };
+        assert_eq!(state(&mut app), (true, Display::Flex, caret(true).glyph().to_string()));
+
+        app.world_mut().trigger(Activate { entity: toggle });
+        settle(&mut app);
+        assert_eq!(state(&mut app), (false, Display::None, caret(false).glyph().to_string()));
+        let corners = app.world().get::<Node>(parts.header).unwrap().border_radius;
+        assert_eq!(corners, header_corners(false).to_border_radius(radius::CONTROL), "a closed header is a box alone");
+
+        app.world_mut().trigger(Activate { entity: toggle });
+        settle(&mut app);
+        assert_eq!(state(&mut app), (true, Display::Flex, caret(true).glyph().to_string()));
+        let after: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
+        assert_eq!(before, after, "pressing the header changes the section in place");
+    }
+
+    #[test]
+    fn a_header_button_sits_after_the_title_and_its_press_leaves_the_section_as_it_was() {
+        let mut app = app();
+        let parts = spawn_accordion(&mut app.world_mut().commands(), "Section", Fold::Closed, SectionLevel::Pane);
+        settle(&mut app);
+        assert_eq!(app.world().get::<Node>(parts.header).unwrap().padding, UiRect::ZERO);
+        let button = spawn_header_button(&mut app.world_mut().commands(), parts.header, Icon::Plus);
+        settle(&mut app);
+        let world = app.world();
+        let pieces = world.get::<AccordionPieces>(parts.section).unwrap();
+        let children: Vec<Entity> = world.get::<Children>(parts.header).unwrap().iter().collect();
+        assert_eq!(children, [pieces.toggle, pieces.outline, button]);
+        assert_eq!(world.get::<Node>(parts.header).unwrap().padding, header_padding(1), "room made at the end");
+        assert_eq!(world.get::<Node>(button).unwrap().flex_shrink, 0.0, "a long title can't squeeze it out");
+        let glyphs: Vec<String> = world
+            .get::<Children>(button)
+            .unwrap()
+            .iter()
+            .filter_map(|c| world.get::<Text>(c))
+            .map(|t| t.0.clone())
+            .collect();
+        assert_eq!(glyphs, [Icon::Plus.glyph()]);
+
+        app.world_mut().trigger(Activate { entity: button });
+        settle(&mut app);
+        assert!(!app.world().get::<Accordion>(parts.section).unwrap().open, "the header button isn't the toggle");
+    }
+
+    #[test]
+    fn a_pane_and_a_group_tell_what_is_in_their_body_which_surface_it_sits_on() {
+        let mut app = app();
+        let pane = spawn_accordion(&mut app.world_mut().commands(), "Pane", Fold::Open, SectionLevel::Pane);
+        let group = spawn_accordion(&mut app.world_mut().commands(), "Group", Fold::Open, SectionLevel::Group);
+        settle(&mut app);
+        let context = |app: &App, body| app.world().get::<Propagate<ThemeContext>>(body).unwrap().0.0;
+        assert_eq!(context(&app, pane.body), SurfaceLevel::Higher);
+        assert_eq!(context(&app, group.body), SurfaceLevel::Highest, "a group sits a step higher than a pane");
+    }
+
+    #[test]
+    fn a_title_is_cut_to_its_header_and_set_again_in_place() {
+        let mut app = app();
+        app.add_systems(Update, truncate_accordion_titles);
+        spawn_accordion(&mut app.world_mut().commands(), "A long section title", Fold::Open, SectionLevel::Pane);
+        settle(&mut app);
+        let world = app.world_mut();
+        let title = world.query_filtered::<Entity, With<AccordionTitle>>().single(world).unwrap();
+        let width = crate::width_of(8, TITLE_FONT);
+        world.entity_mut(title).insert(ComputedNode {
+            size: Vec2::new(width, 20.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        });
+        app.update();
+        let shown = |app: &App| app.world().get::<Text>(title).unwrap().0.clone();
+        assert_eq!(shown(&app), truncate_to_width("A long section title", width, TITLE_FONT));
+        assert!(shown(&app).ends_with('\u{2026}'), "{}", shown(&app));
+
+        app.world_mut().get_mut::<AccordionTitle>(title).unwrap().full = "Short".into();
+        app.update();
+        assert_eq!(shown(&app), "Short");
     }
 
     #[test]

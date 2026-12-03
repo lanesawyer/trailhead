@@ -198,6 +198,50 @@ mod tests {
         assert_eq!(app.world().get::<BackgroundTone>(notice).unwrap().0, token::STATUS_DANGER_SUBTLE);
     }
 
+    #[test]
+    fn a_notice_changes_tone_and_hides_in_place() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<Image>()
+            .add_systems(Update, sync_notices);
+        let notice = app.world_mut().commands().spawn_scene(notice_with(Notice::new(Tone::Info, "saving"))).id();
+        app.world_mut().flush();
+        app.update();
+        let before: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
+        let drawn = |app: &mut App| {
+            let world = app.world_mut();
+            let (glyph, icon_tone) = world
+                .query_filtered::<(&Text, &TextTone), With<NoticeIcon>>()
+                .single(world)
+                .map(|(t, tone)| (t.0.clone(), tone.0.clone()))
+                .unwrap();
+            let words = world.query_filtered::<&Text, With<NoticeText>>().single(world).unwrap().0.clone();
+            let border = world.get::<BorderTone>(notice).unwrap().0.clone();
+            let fill = world.get::<BackgroundTone>(notice).unwrap().0.clone();
+            (glyph, icon_tone, words, border, fill, world.get::<Node>(notice).unwrap().display)
+        };
+        let wanted = |tone: Tone, words: &str, shown| {
+            (tone.icon().glyph().to_string(), tone.token(), words.to_string(), tone.token(), tone.subtle(), shown)
+        };
+        assert_eq!(drawn(&mut app), wanted(Tone::Info, "saving", Display::Flex));
+
+        app.world_mut().entity_mut(notice).insert(Notice::new(Tone::Ok, "saved"));
+        app.update();
+        assert_eq!(drawn(&mut app), wanted(Tone::Ok, "saved", Display::Flex));
+
+        app.world_mut().entity_mut(notice).insert(Notice::new(Tone::Ok, ""));
+        app.update();
+        assert_eq!(drawn(&mut app).5, Display::None, "an empty message hides it");
+
+        app.world_mut().entity_mut(notice).insert(Notice::new(Tone::Danger, "failed"));
+        app.update();
+        assert_eq!(drawn(&mut app), wanted(Tone::Danger, "failed", Display::Flex));
+        let after: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
+        assert_eq!(before, after, "the notice and its parts are the same entities throughout");
+    }
+
     /// The order the kit's guide (section 4) warns of: what is inserted beside a queued scene lands before the scene,
     /// and beside a scene spawned at once, after it.
     #[test]

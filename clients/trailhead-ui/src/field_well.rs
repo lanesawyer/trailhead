@@ -26,3 +26,32 @@ pub fn field_well() -> impl Scene {
         BorderTone({ token::SURFACE_RAISED })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::app::{HierarchyPropagatePlugin, Propagate};
+    use bevy::feathers::controls::FeathersTextInput;
+    use bevy::feathers::theme::{SurfaceLevel, ThemeContext};
+
+    use super::*;
+    use crate::input::text_input;
+    use crate::test_support::settle;
+
+    #[test]
+    fn a_field_in_a_well_is_drawn_against_a_raised_surface() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .add_plugins(HierarchyPropagatePlugin::<ThemeContext>::new(Update))
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<Image>();
+        let well =
+            app.world_mut().commands().spawn_scene(bsn! { @field_well() Children [ @text_input(1.0, bsn! {}) ] }).id();
+        settle(&mut app);
+        let world = app.world_mut();
+        assert_eq!(world.get::<Surface>(well), Some(&Surface::Raised));
+        assert_eq!(world.get::<Propagate<ThemeContext>>(well).unwrap().0, ThemeContext(SurfaceLevel::Highest));
+        let field = world.query_filtered::<Entity, With<FeathersTextInput>>().single(world).unwrap();
+        assert_eq!(world.get::<ThemeContext>(field), Some(&ThemeContext(SurfaceLevel::Highest)));
+    }
+}

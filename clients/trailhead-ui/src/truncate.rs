@@ -158,6 +158,18 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_string_comes_out_no_wider_than_the_width_it_was_cut_to() {
+        let full = "Neurotransmitter Type and Subclass";
+        for width in [20.0, 47.5, 60.0, 99.9, 150.0] {
+            let cut = truncate_to_width(full, width, size::BODY);
+            assert!(width_of(cut.chars().count(), size::BODY) <= width + 1e-3, "{cut:?} at {width}");
+        }
+        // The two grow together: twice the characters, twice the width.
+        assert_eq!(width_of(10, size::SMALL), 2.0 * width_of(5, size::SMALL));
+        assert!(width_of(10, size::TITLE) > width_of(10, size::SMALL), "bigger text is wider");
+    }
+
+    #[test]
     fn a_title_that_fits_is_left_alone() {
         assert_eq!(truncate_to_width("Class", 200.0, size::BODY), "Class");
     }

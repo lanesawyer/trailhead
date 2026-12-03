@@ -697,6 +697,27 @@ mod tests {
     }
 
     #[test]
+    fn a_nav_heading_is_dim_words_set_apart_from_the_group_above_it() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<Image>();
+        let heading = app.world_mut().commands().spawn_scene(nav_heading("Projects")).id();
+        app.world_mut().flush();
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<Text>(heading).unwrap().0, "Projects");
+        let theme = crate::Theme::new();
+        let worn = crate::Token(world.get::<bevy::feathers::theme::ThemeTextColor>(heading).unwrap().0.clone());
+        assert_eq!(theme.color(&worn), theme.color(&token::TEXT_DIM));
+        assert_eq!(world.get::<TextFont>(heading).unwrap().font_size, FontSize::from(size::SECONDARY));
+        let node = world.get::<Node>(heading).unwrap();
+        assert_eq!(node.margin.top, px(space::GROUPS));
+        assert_eq!(node.flex_shrink, 0.0, "a full sidebar scrolls rather than squashing its headings");
+    }
+
+    #[test]
     fn a_page_beside_the_sidebar_starts_where_it_ends() {
         let page = beside_sidebar();
         assert_eq!(page.left, px(extent::SIDEBAR_WIDTH));

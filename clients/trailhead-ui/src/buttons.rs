@@ -239,6 +239,52 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_built_buttons_words_and_icon_follow_the_button() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<Image>()
+            .add_systems(Update, dim_disabled_captions);
+        let inside = bsn_list! { @button_icon(Icon::Plus) -- @button_text("Add") };
+        let button = app
+            .world_mut()
+            .commands()
+            .spawn_scene(bsn! { @FeathersButton { @caption: { inside }, @variant: ButtonVariant::Primary } })
+            .id();
+        crate::test_support::settle(&mut app);
+        let parts = |app: &mut App| {
+            let world = app.world_mut();
+            let under = world.run_system_once(move |children: Query<&Children>| {
+                children.iter_descendants(button).collect::<Vec<_>>()
+            });
+            let mut texts = world.query::<(&Text, &TextTone, Has<ButtonCaption>)>();
+            let mut found: Vec<(Entity, String, Token, bool)> = Vec::new();
+            for e in under.unwrap() {
+                if let Ok((text, tone, caption)) = texts.get(world, e) {
+                    found.push((e, text.0.clone(), tone.0.clone(), caption));
+                }
+            }
+            found
+        };
+        let before = parts(&mut app);
+        let (icon, words) = (before[0].0, before[1].0);
+        assert_eq!(
+            before.iter().map(|(_, t, tone, caption)| (t.clone(), tone.clone(), *caption)).collect::<Vec<_>>(),
+            [(Icon::Plus.glyph().to_string(), BUTTON_TEXT, false), ("Add".to_string(), BUTTON_TEXT, true)],
+            "both in the button's text color; only the words are its caption"
+        );
+
+        app.world_mut().run_system_once(move |mut edit: ButtonEdit| edit.set_caption(button, "Add more")).unwrap();
+        app.world_mut().entity_mut(button).insert(InteractionDisabled);
+        app.update();
+        let after = parts(&mut app);
+        assert_eq!((after[0].0, after[1].0), (icon, words), "nothing respawned");
+        assert_eq!((after[0].1.as_str(), after[1].1.as_str()), (Icon::Plus.glyph(), "Add more"));
+        assert_eq!((&after[0].2, &after[1].2), (&BUTTON_PRIMARY_TEXT_DISABLED, &BUTTON_PRIMARY_TEXT_DISABLED));
+    }
+
+    #[test]
     fn a_disabled_buttons_caption_dims_and_takes_its_tone_back_once_enabled() {
         let mut app = App::new();
         app.add_systems(Update, dim_disabled_captions);

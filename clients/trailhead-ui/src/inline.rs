@@ -781,6 +781,33 @@ mod tests {
     }
 
     #[test]
+    fn a_value_from_elsewhere_is_shown_in_place_but_not_under_an_edit_or_a_save() {
+        let mut app = app();
+        let (root, input) = text(&mut app, "a", 1.0);
+        let before: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
+        let shown = |app: &mut App| {
+            let value = app.world_mut().query::<(&Part, &Text)>().iter(app.world()).find(|(p, _)| **p == Part::Value);
+            value.unwrap().1.0.clone()
+        };
+        app.world_mut().get_mut::<InlineText>(root).unwrap().set_value("b");
+        settle(&mut app);
+        assert_eq!(shown(&mut app), "b");
+        let after: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
+        assert_eq!(before, after, "shown in place");
+
+        click(&mut app, root);
+        type_in(&mut app, input, "typing");
+        app.world_mut().get_mut::<InlineText>(root).unwrap().set_value("c");
+        settle(&mut app);
+        assert_eq!(app.world().get::<InlineText>(root).unwrap().value(), "b", "ignored mid-edit");
+        assert_eq!(app.world().get::<EditableText>(input).unwrap().value().to_string(), "typing");
+        enter(&mut app, input);
+        app.world_mut().get_mut::<InlineText>(root).unwrap().set_value("d");
+        settle(&mut app);
+        assert_eq!((mode(&app, root), shown(&mut app).as_str()), (InlineMode::Saving, "typing"), "and mid-save");
+    }
+
+    #[test]
     fn save_saves_what_was_typed_and_gives_the_keyboard_back() {
         let mut app = app();
         let (root, input) = text(&mut app, "a", 1.0);

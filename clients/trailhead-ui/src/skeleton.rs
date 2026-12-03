@@ -69,7 +69,41 @@ pub(crate) fn pulse_skeletons(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
+
     use super::*;
+    use crate::test_support::settle;
+
+    #[test]
+    fn a_skeleton_is_its_rows_of_bars_pulsing_in_place() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .insert_resource(crate::theme::Theme::new().resource())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(PULSE_SECS / 4.0)))
+            .add_systems(Update, pulse_skeletons);
+        let root = app.world_mut().commands().spawn_scene(skeleton(3, 12.0)).id();
+        settle(&mut app);
+        let bars: Vec<Entity> = app.world().get::<Children>(root).unwrap().iter().collect();
+        assert_eq!(bars.len(), 3);
+        for &bar in &bars {
+            assert!(app.world().get::<SkeletonBar>(bar).is_some());
+            assert_eq!(app.world().get::<Node>(bar).unwrap().height, px(12));
+        }
+        let solid = app.world().resource::<UiTheme>().color(&token::FILL_SOLID.0);
+        let colors = |app: &App| -> Vec<Color> {
+            bars.iter().map(|bar| app.world().get::<BackgroundColor>(*bar).unwrap().0).collect()
+        };
+        let first = colors(&app);
+        assert!(first.iter().all(|c| c.with_alpha(1.0) == solid.with_alpha(1.0)), "the bars wear fill.solid");
+        assert!(first.windows(2).all(|pair| pair[0] == pair[1]), "the bars pulse together");
+        app.update();
+        let next = colors(&app);
+        assert_ne!(first[0].alpha(), next[0].alpha(), "the pulse moves from frame to frame");
+        assert_eq!(app.world().get::<Children>(root).unwrap().iter().collect::<Vec<_>>(), bars, "the same bars");
+    }
 
     #[test]
     fn the_pulse_stays_between_its_faintest_and_full() {

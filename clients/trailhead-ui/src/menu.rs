@@ -94,3 +94,35 @@ fn spawn_popup(commands: &mut Commands) -> Entity {
         })
         .id()
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::input_focus::InputFocus;
+
+    use super::*;
+    use crate::test_support::settle;
+
+    #[test]
+    fn closing_from_something_inside_a_menu_hides_its_popup_and_hands_the_keyboard_to_its_button() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<Image>()
+            .init_resource::<InputFocus>();
+        let menu = spawn_icon_menu(&mut app.world_mut().commands(), Icon::Ellipsis, "More");
+        settle(&mut app);
+        let inside = app.world_mut().spawn((Node::default(), ChildOf(menu.popup))).id();
+        app.world_mut().trigger(MenuEvent { source: menu.button, action: MenuAction::Toggle });
+        settle(&mut app);
+        assert_eq!(app.world().get::<Visibility>(menu.popup), Some(&Visibility::Visible));
+        let before: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
+
+        close_menu_holding(&mut app.world_mut().commands(), inside);
+        settle(&mut app);
+        assert_eq!(app.world().get::<Visibility>(menu.popup), Some(&Visibility::Hidden));
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(menu.button));
+        let after: Vec<Entity> = app.world_mut().query::<Entity>().iter(app.world()).collect();
+        assert_eq!(before, after, "the menu is closed, not despawned");
+    }
+}

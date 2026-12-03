@@ -77,6 +77,21 @@ mod tests {
     }
 
     #[test]
+    fn a_panels_own_tool_put_at_the_start_of_the_tools_sits_before_the_x() {
+        let mut app = app();
+        app.world_mut().commands().spawn_scene(panel_header("Inspector"));
+        settle(&mut app);
+        let world = app.world_mut();
+        let tools = world.query_filtered::<Entity, With<PanelTools>>().single(world).unwrap();
+        let x = world.get::<Children>(tools).unwrap()[0];
+        let mine = world.spawn(Node::default()).id();
+        world.entity_mut(tools).insert_children(0, &[mine]);
+        settle(&mut app);
+        let row: Vec<Entity> = app.world().get::<Children>(tools).unwrap().iter().collect();
+        assert_eq!(row, [mine, x], "the X stays last");
+    }
+
+    #[test]
     fn activating_the_x_sends_a_request_to_close_from_the_x_up_to_the_owner() {
         let mut app = app();
         let owner = app.world_mut().spawn_empty().id();

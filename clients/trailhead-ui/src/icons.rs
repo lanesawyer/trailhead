@@ -278,6 +278,7 @@ pub fn button_icon(icon: Icon) -> impl Scene {
 #[cfg(test)]
 mod tests {
     use bevy::asset::LoadState;
+    use bevy::text::FontSource;
 
     use super::*;
 
@@ -295,6 +296,26 @@ mod tests {
             }
         }
         panic!("{FONT} still loading after 2 s");
+    }
+
+    #[test]
+    fn an_icon_in_text_is_its_glyph_in_the_icon_font_with_no_color_of_its_own() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<Font>()
+            .add_plugins(IconsPlugin);
+        let icon = app.world_mut().commands().spawn_scene(icon_text(Icon::Bell)).id();
+        app.world_mut().flush();
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<Text>(icon).unwrap().0, Icon::Bell.glyph());
+        let font = world.get::<TextFont>(icon).unwrap();
+        let wanted: Handle<Font> = world.resource::<AssetServer>().load(FONT);
+        let FontSource::Handle(handle) = &font.font else { panic!("{:?}", font.font) };
+        assert_eq!(handle.id(), wanted.id(), "the icon font, not the text font");
+        assert_eq!(font.font_size, FontSize::from(size::HEADING));
+        assert!(world.get::<crate::TextTone>(icon).is_none(), "the caller gives it its color");
+        assert!(world.get::<PropagateOver<TextFont>>(icon).is_some(), "a button's own font doesn't replace it");
     }
 
     #[test]

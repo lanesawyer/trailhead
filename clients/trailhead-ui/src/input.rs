@@ -2,8 +2,8 @@
 //!
 //! Feathers' container is one row high, so it is let grow to hold the lines asked for, and it fills the width of
 //! whatever holds it (a [`super::field`]). It never grows shorter than [`extent::CONTROL_HEIGHT`], so a one-line
-//! input is as tall as the button or select beside it: grown to its text alone, it was a thin strip beside them
-//!. More than one line allows newlines and breaks at word boundaries.
+//! input is as tall as the button or select beside it: grown to its text alone, it was a thin strip beside them.
+//! More than one line allows newlines and breaks at word boundaries.
 //! [`text_input_sized`] types at another of [`super::size`]'s sizes, so an input can stand in for a text of that size.
 //! Enter in a one-line input triggers [`TextEntered`] on its text entity, which is how a form submits from the
 //! keyboard; the kit's own inline text saves on it too.
@@ -158,6 +158,29 @@ mod tests {
         let three = root_node(text_input(3.0, bsn! {}));
         assert_eq!((three.height, three.min_height), (Val::Auto, button.height), "grows by its lines");
         assert_eq!(three.align_items, AlignItems::FlexStart);
+    }
+
+    #[test]
+    fn a_sized_input_types_at_its_size_and_carries_the_callers_markers() {
+        #[derive(Component, Clone, Default)]
+        struct Mine;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin))
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<Image>();
+        app.world_mut().commands().spawn_scene(text_input_sized(2.0, size::TITLE, bsn! { Mine }));
+        app.world_mut().flush();
+        app.update();
+        let world = app.world_mut();
+        let field = world.query_filtered::<Entity, With<FeathersTextInput>>().single(world).unwrap();
+        assert!(world.get::<Mine>(field).is_some(), "`own` lands on the text entity");
+        assert_eq!(world.get::<TextFont>(field).unwrap().font_size, FontSize::from(size::TITLE));
+        let text = world.get::<EditableText>(field).unwrap();
+        assert_eq!((text.visible_lines, text.allow_newlines), (Some(2.0), true));
+        let plain = root_node(text_input(1.0, bsn! {}));
+        let sized = root_node(text_input_sized(1.0, size::TITLE, bsn! {}));
+        assert_eq!(sized.min_height, plain.min_height, "as tall as a control at the least, whatever its size");
     }
 
     #[test]
