@@ -103,6 +103,22 @@ pub struct RepoState {
     pub usage: Vec<UsageWindow>,
 }
 
+#[cfg(test)]
+impl RepoState {
+    /// A control plane that is up, works the one `queue` task and wants a person for `human` grades; the rest empty.
+    pub fn gated(queue: &str, human: Vec<Grade>) -> Self {
+        Self {
+            control: ControlState::Up,
+            queue: vec![queue.into()],
+            last_error: None,
+            human_grades: Some(human),
+            holding: None,
+            restart_for: Vec::new(),
+            usage: Vec::new(),
+        }
+    }
+}
+
 /// A line of live activity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Activity {
@@ -709,20 +725,20 @@ mod tests {
         repos[0].snapshot.human_grades = Some(Vec::new());
         send(&mut app, [FactoryUpdate::Snapshot(repos)]);
         assert!(app.world().resource::<FactoryStatus>().human_grades().is_empty());
+        // One repo that says and one that doesn't: only the one that said counts.
+        let FactoryUpdate::Snapshot(mut two) = snapshot(1, vec![]) else { unreachable!() };
+        two[0].snapshot.human_grades = Some(vec![g(2)]);
+        let silent = two[0].snapshot.clone();
+        two.push(RepoSnapshot { repo: "o/other".into(), snapshot: FactorySnapshot { human_grades: None, ..silent } });
+        let mut app = self::app();
+        send(&mut app, [FactoryUpdate::Snapshot(two)]);
+        assert_eq!(app.world().resource::<FactoryStatus>().human_grades(), [g(2)]);
     }
 
     #[test]
     fn a_task_is_labelled_from_the_gates_of_the_repo_that_works_its_project() {
         let g = |n| Grade::new(n).unwrap();
-        let repo = |queue: &str, human: Vec<Grade>| RepoState {
-            control: ControlState::Up,
-            queue: vec![queue.into()],
-            last_error: None,
-            holding: None,
-            restart_for: Vec::new(),
-            human_grades: Some(human),
-            usage: Vec::new(),
-        };
+        let repo = crate::factory::RepoState::gated;
         let mut status = FactoryStatus::default();
         status.repos.insert("o/a".into(), repo("TRAIL-102", vec![g(3), g(4)]));
         status.repos.insert("o/b".into(), repo("OTHER-1", vec![g(2), g(4)]));

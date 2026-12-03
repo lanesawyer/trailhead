@@ -146,7 +146,7 @@ pub(super) enum CardPart {
 }
 
 /// Which tool button of a card an entity is, so a changed card keeps the buttons it still has.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ToolKind {
     Edit,
     Comment,
@@ -296,7 +296,8 @@ fn drop_unwanted(row: &[Entity], keep: impl Fn(usize, Entity) -> bool, commands:
 /// A card whose view model changed, or that was just given its parts.
 type ChangedOrDressed = Or<(Changed<BoardCard>, Changed<Children>)>;
 
-type ToolState<'a> = (&'a ToolKind, Option<&'a Act>, Option<&'a ExternalLink>, Option<&'a InspectHolder>);
+type ToolState<'a> =
+    (&'a ToolKind, Option<&'a Act>, Option<&'a ExternalLink>, Option<&'a InspectHolder>, Option<&'a Hint>);
 
 /// Brings the rows of a card whose view model changed to what it now has: badges added or dropped at the end, tool
 /// buttons added, dropped, or given their new target. A badge or button that stays is the same entity.
@@ -329,6 +330,26 @@ pub(super) fn sync_card_rows(
                 Ok(CardPart::Tools) => sync_tools(card, row, &current, &tools, live, &mut commands),
                 _ => {}
             }
+        }
+    }
+}
+
+/// Puts the tool buttons of a card in their canonical order (the variants of [`ToolKind`]: Edit, Comment, Answer, the
+/// holder, the PR link, the graph). A button added to a card already drawn is spawned at the end of its row, so this
+/// moves it to its place; a row already in order is left alone.
+pub(super) fn order_tools(
+    rows: Query<(Entity, &Children, &CardPart), Changed<Children>>,
+    kinds: Query<&ToolKind>,
+    mut commands: Commands,
+) {
+    for (row, children, part) in &rows {
+        if *part != CardPart::Tools {
+            continue;
+        }
+        let mut sorted: Vec<Entity> = children.iter().collect();
+        sorted.sort_by_key(|e| kinds.get(*e).ok().copied());
+        if sorted.as_slice() != &**children {
+            commands.entity(row).replace_children(&sorted);
         }
     }
 }
@@ -385,7 +406,9 @@ fn sync_tools(
     let Some(pr) = &card.pr else { return };
     let hint = format!("Open pull request {}", pr.label);
     match present(ToolKind::Pull) {
-        Some(e) if tools.get(e).is_ok_and(|t| t.2.map(|l| &l.url) != Some(&pr.url)) => {
+        Some(e)
+            if tools.get(e).is_ok_and(|t| t.2.map(|l| &l.url) != Some(&pr.url) || t.4.map(|h| &h.0) != Some(&hint)) =>
+        {
             commands.entity(e).insert((ExternalLink { url: pr.url.clone() }, Hint(hint)));
         }
         Some(_) => {}
@@ -505,7 +528,8 @@ mod in_place_tests {
             .init_state::<Connection>()
             .add_systems(
                 Update,
-                (dress_cards, update_cards, update_card_badges, sync_card_rows, dress_slots, relabel_more).chain(),
+                (dress_cards, update_cards, update_card_badges, sync_card_rows, order_tools, dress_slots, relabel_more)
+                    .chain(),
             );
         app
     }
@@ -539,7 +563,10 @@ mod in_place_tests {
             .init_asset::<bevy::text::Font>()
             .init_asset::<Image>()
             .init_state::<Connection>()
-            .add_systems(Update, (dress_cards, make_once, update_cards, update_card_badges, sync_card_rows).chain());
+            .add_systems(
+                Update,
+                (dress_cards, make_once, update_cards, update_card_badges, sync_card_rows, order_tools).chain(),
+            );
         settle(&mut app);
         let shell = app.world_mut().query_filtered::<Entity, With<BoardCard>>().single(app.world()).unwrap();
         let shown = texts(&app, shell);
@@ -575,6 +602,34 @@ mod in_place_tests {
     }
 
     #[test]
+    fn a_button_added_later_lands_in_its_canonical_place() {
+        let mut app = app();
+        let mut first = card("t", &[], vec![CardAction::Edit, CardAction::Comment]);
+        first.pr = Some(PrLink { label: "#1".into(), url: "https://example.com/1".into() });
+        let shell = app.world_mut().spawn(BoardCard(first.clone())).id();
+        settle(&mut app);
+        let mut next = first;
+        next.actions.push(CardAction::Answer { comment_id: "c".into(), question: "q?".into() });
+        app.world_mut().get_mut::<BoardCard>(shell).unwrap().0 = next;
+        settle(&mut app);
+        let row = app
+            .world_mut()
+            .query::<(Entity, &CardPart)>()
+            .iter(app.world())
+            .find(|(_, p)| **p == CardPart::Tools)
+            .map(|(e, _)| e)
+            .unwrap();
+        let order: Vec<ToolKind> = app
+            .world()
+            .get::<Children>(row)
+            .unwrap()
+            .iter()
+            .map(|e| *app.world().get::<ToolKind>(e).unwrap())
+            .collect();
+        assert_eq!(order, [ToolKind::Edit, ToolKind::Comment, ToolKind::Answer, ToolKind::Pull]);
+    }
+
+    #[test]
     fn a_held_card_with_a_pr_keeps_its_tools_when_it_changes() {
         let mut app = app();
         let mut first = card("old", &[], vec![CardAction::Edit]);
@@ -595,6 +650,23 @@ mod in_place_tests {
         app.world_mut().get_mut::<BoardCard>(shell).unwrap().0 = next;
         settle(&mut app);
         assert_eq!(tools(&mut app), before, "Inspect and Pull stay, the same entities");
+    }
+
+    #[test]
+    fn the_pr_hint_follows_the_label_when_the_url_stays() {
+        let mut app = app();
+        let mut first = card("t", &[], vec![]);
+        first.pr = Some(PrLink { label: "#1".into(), url: "https://example.com/1".into() });
+        let shell = app.world_mut().spawn(BoardCard(first.clone())).id();
+        settle(&mut app);
+        let mut next = first;
+        next.pr = Some(PrLink { label: "o/r#1".into(), url: "https://example.com/1".into() });
+        app.world_mut().get_mut::<BoardCard>(shell).unwrap().0 = next;
+        settle(&mut app);
+        let mut q = app.world_mut().query::<(&ToolKind, &Hint)>();
+        let hints: Vec<_> =
+            q.iter(app.world()).filter(|(k, _)| **k == ToolKind::Pull).map(|(_, h)| h.0.clone()).collect();
+        assert_eq!(hints, ["Open pull request o/r#1"]);
     }
 
     #[test]
