@@ -19,6 +19,7 @@ use trailhead_lookout::inspector::{OpenComposer, Selection, Subject};
 use trailhead_lookout::logs::{LogItem, LogUpdate};
 use trailhead_lookout::peak::orbit::Orbit;
 use trailhead_lookout::peak::projects::{FilterMenu, ProjectChoices, Shown};
+use trailhead_lookout::peak::resort::{FLAG_SECS, RIDE_SECS, Rides, resort_at};
 use trailhead_lookout::peak::{Camps, Framing, HikerHover, HikerOf, MapMode, MilestoneOf, PointedAt};
 use trailhead_lookout::pictures::{OpenFolds, PictureBytes, WantsPicture};
 use trailhead_lookout::settings::{FACTORY_SETTINGS, LOGS_SETTINGS};
@@ -141,6 +142,11 @@ fn factory() -> FactoryItem {
 /// peaks, TRAIL-3 at the gate waiting on a person's review (its run over), and OPS-1 parked on a question; each run in a sandbox, on Sprites or on Docker, with
 /// a few idle, one paused for OPS-1 and one broken, so both basecamps show every kind of tent.
 fn climbing() -> FactoryItem {
+    climbing_with(RunPhase::Reviewing)
+}
+
+/// [`climbing`], with TRAIL-6's run in `trail_6`: back at the agent after its review asked for changes, say.
+fn climbing_with(trail_6: RunPhase) -> FactoryItem {
     let run = |task: &str, phase, sandbox: &str| RunStatus {
         task: TaskKey(task.into()),
         phase,
@@ -175,13 +181,13 @@ fn climbing() -> FactoryItem {
         usage: Vec::new(),
     };
     let busy = |name, target, task| sandbox(name, target, SandboxState::Busy, Some(task));
-    let trail = snapshot(
+    let mut trail = snapshot(
         vec![
             run("TRAIL-2", RunPhase::Preparing { cold: false }, "trail-2-a1"),
             run("TRAIL-7", RunPhase::Agent, "trail-7-a1"),
             run("TRAIL-4", RunPhase::Checks, "trail-4-a1"),
             run("TRAIL-1", RunPhase::Checks, "trail-1-a1"),
-            run("TRAIL-6", RunPhase::Reviewing, "trail-6-a1"),
+            run("TRAIL-6", trail_6, "trail-6-a1"),
         ],
         vec![
             busy("trail-2-a1", "sprites", "TRAIL-2"),
@@ -194,6 +200,7 @@ fn climbing() -> FactoryItem {
             sandbox("pool-2", "sprites", SandboxState::Broken, None),
         ],
     );
+    trail.queue = vec![TaskKey("TRAIL-1".into())];
     let bde = snapshot(
         vec![run("BDE-12", RunPhase::Agent, "bde-12-a1")],
         vec![busy("bde-12-a1", "docker", "BDE-12"), sandbox("dock-1", "docker", SandboxState::Idle, None)],
@@ -258,6 +265,13 @@ fn log_lines() -> Vec<LogLine> {
         line(5, LogLevel::Error, Some("TRAIL-2"), "push refused: the branch moved; retrying after a fetch"),
         line(6, LogLevel::Info, Some("TRAIL-3"), "checks passed; opening a pull request"),
     ]
+}
+
+/// A task the factory merged: done, its PR merged by the merger, `at` seconds in.
+fn merged(id: &str, key: &str, at_s: u8) -> Value {
+    let pr = json!({"repo": {"owner": "o", "name": "r"}, "number": at_s, "url": "https://host/o/r/pull/1"});
+    json!({"id": id, "key": key, "title": "merged", "status": "done", "priority": 2, "grade": 2,
+        "updated_at": at(at_s), "metadata": {"factory": {"attempt": 1, "pr": pr, "merged": {"by": "merger", "pr": pr}}}})
 }
 
 fn go(shot: &mut ShotApp, view: View) {
@@ -330,6 +344,18 @@ fn shots() {
     // The range, a peak for each project the factory works, with a hiker for each run, by night and by day, and from
     // higher up round the far side, where the peaks hide some of them and their labels.
     shot.world_mut().write_message(climbing());
+    // Ready work under TRAIL's queue task, waiting its turn at the foot of TRAIL's trail: four in line, the fifth
+    // further back than the line shows.
+    for (i, priority) in [2, 1, 3, 2, 4].into_iter().enumerate() {
+        let id = format!("q{i}");
+        let task = json!({"id": id, "key": format!("TRAIL-{}", 20 + i), "title": "queued", "status": "open",
+            "priority": priority, "grade": 2, "parent_id": sid("t1")});
+        shot.world_mut().spawn(Mirrored(fixture::task(task)));
+    }
+    // The last few merges, standing at the resort.
+    for i in 0..4_u8 {
+        shot.world_mut().spawn(Mirrored(fixture::task(merged(&format!("m{i}"), &format!("TRAIL-{}", 30 + i), i))));
+    }
     shot.world_mut().resource_mut::<NextState<MapMode>>().set(MapMode::Peak);
     look_from(&mut shot, FIRST.0, FIRST.1, 1.0);
     save(&mut shot, "peak");
@@ -361,6 +387,24 @@ fn shots() {
     save(&mut shot, "peak-pointed");
     shot.world_mut().resource_mut::<HikerHover>().0 = None;
     shot.world_mut().resource_mut::<PointedAt>().0 = None;
+    // TRAIL-6's review asks for changes: a burst on the ridge where it heard, and it walks back down to the agent.
+    shot.world_mut().write_message(climbing_with(RunPhase::Agent));
+    settle(&mut shot);
+    save(&mut shot, "peak-verdict");
+    // BDE-13 merges: BDE's flag goes up and it rides a cabin down to the resort, seen here halfway down.
+    shot.world_mut().spawn(Mirrored(fixture::task(merged("b13", "BDE-13", 9))));
+    settle(&mut shot);
+    let now = shot.world().resource::<Time>().elapsed_secs();
+    for ride in &mut shot.world_mut().resource_mut::<Rides>().0 {
+        ride.started = now - FLAG_SECS - RIDE_SECS * 0.5;
+    }
+    let resort = resort_at(&shot.world().resource::<Shown>().range);
+    let mut framing = *shot.world().resource::<Framing>();
+    framing.0.look_at = Vec3::new(resort.x + 9.0, 5.0, resort.y - 6.0);
+    shot.world_mut().insert_resource(framing);
+    *shot.world_mut().resource_mut::<Orbit>() = Orbit::new(0.35, 0.3, 30.0);
+    settle(&mut shot);
+    save(&mut shot, "peak-resort");
     // The basecamps close up, from just above the valley floor: Sprites' tents lit, frosted, paused, idle and fallen
     // in, Docker's beside it, and the paths from them to the trails.
     let sprites = shot.world().resource::<Camps>().0.iter().find(|c| c.target == "sprites").map(|c| c.at).unwrap();

@@ -3,7 +3,9 @@
 //! milestones beside it where each phase of a run begins; a hiker on its project's trail for each live run, as high as
 //! its run's phase has got, labelled with its task; each peak labelled with its project. A filter over the map shows
 //! or hides projects. The camera turns slowly round the range while nobody touches it; a drag orbits and the wheel
-//! zooms. Clicking a hiker opens its task.
+//! zooms. Clicking a hiker opens its task. The factory's queue waits in line at each trail's foot ([`queue`]), a
+//! verdict on the ridge lands as a burst, and a merge raises its summit's flag and rides a gondola down to the resort
+//! ([`resort`]).
 //!
 //! The geometry ([`terrain`], [`range`], [`mesh`]), where a run stands ([`place`]), which projects are shown
 //! ([`projects`]) and the orbit ([`orbit`]) are plain functions and state, tested without a window. Drawing is here
@@ -26,7 +28,9 @@ pub mod mesh;
 pub mod orbit;
 pub mod place;
 pub mod projects;
+pub mod queue;
 pub mod range;
+pub mod resort;
 pub mod scenery;
 mod sky;
 pub mod terrain;
@@ -113,6 +117,7 @@ impl Plugin for PeakUiPlugin {
             .init_resource::<Shown>()
             .init_resource::<PointedAt>()
             .init_resource::<Camps>()
+            .init_resource::<resort::Rides>()
             .init_resource::<hikers::HikerHover>()
             .add_systems(Startup, projects::load_choices)
             .add_systems(OnEnter(MapMode::Peak), spawn_scene)
@@ -127,7 +132,8 @@ impl Plugin for PeakUiPlugin {
                 (
                     (fit_camera, projects::pick, basecamp::pick_camps, frame_camera, turn_camera, paint_scene).chain(),
                     (climb::sync_peaks, basecamp::sync_camps, basecamp::dress_tents, basecamp::light_lamps).chain(),
-                    (hikers::sync_hikers, hikers::walk_hikers, hikers::pulse_lights).chain(),
+                    (hikers::sync_hikers, hikers::walk_hikers, hikers::pulse_lights, hikers::play_bursts).chain(),
+                    (resort::sync_resort, resort::ride_gondolas).chain(),
                     (sky::sync_woods, sky::sync_clouds, sky::drift_clouds, sky::place_sky, sky::aim_light).chain(),
                     projects::sync_filter,
                     (labels::sync_labels, labels::write_words, labels::place_labels).chain(),
@@ -208,6 +214,7 @@ fn spawn_scene(
     }
     let scene = Scene3d { paints, look, ui_clear, dragged: false };
     sky::spawn_sky(&mut commands, &mut meshes, &scene);
+    resort::spawn_resort(&mut commands, &scene);
     commands.insert_resource(scene);
 }
 

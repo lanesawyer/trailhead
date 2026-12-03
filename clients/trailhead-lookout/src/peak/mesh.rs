@@ -447,6 +447,80 @@ pub fn gate_lantern(span: f32) -> Mesh {
     solid.mesh()
 }
 
+/// The resort's lodge, standing on the origin facing +z, and the gondola station beside it, `station` from its middle:
+/// its log walls and the station's tower, its roof, and its windows.
+pub fn lodge(station: Vec3) -> (Mesh, Mesh, Mesh) {
+    let mut walls = Solid::default();
+    let (half, deep, high) = (1.5, 1.1, 1.3);
+    walls.cuboid(Vec3::new(-half, 0.0, -deep), Vec3::new(half, high, deep), 0.0);
+    // The station: four legs and a deck the cables come in to.
+    let foot = Vec3::new(station.x, 0.0, station.z);
+    for (x, z) in [(-0.4, -0.4), (0.4, -0.4), (-0.4, 0.4), (0.4, 0.4)] {
+        let leg = foot + Vec3::new(x, 0.0, z);
+        walls.cuboid(leg - Vec3::new(0.06, 0.0, 0.06), leg + Vec3::new(0.06, station.y, 0.06), 0.0);
+    }
+    walls.cuboid(foot + Vec3::new(-0.6, station.y - 0.1, -0.6), foot + Vec3::new(0.6, station.y + 0.05, 0.6), 0.0);
+    let mut roof = Solid::default();
+    let (eave, ridge) = (half + 0.25, high + 1.0);
+    let corner = |x: f32, z: f32| Vec3::new(x, high, z);
+    let top = |z: f32| Vec3::new(0.0, ridge, z);
+    let (front, back) = (deep + 0.3, -deep - 0.3);
+    roof.triangle([corner(-eave, front), corner(eave, front), top(front)]);
+    roof.triangle([corner(eave, back), corner(-eave, back), top(back)]);
+    roof.triangle([corner(-eave, back), corner(-eave, front), top(front)]);
+    roof.triangle([corner(-eave, back), top(front), top(back)]);
+    roof.triangle([corner(eave, front), corner(eave, back), top(back)]);
+    roof.triangle([corner(eave, front), top(back), top(front)]);
+    roof.cone(foot + Vec3::Y * (station.y + 0.05), 0.75, 0.55, 4, std::f32::consts::FRAC_PI_4);
+    let mut windows = Solid::default();
+    for x in [-0.9, 0.0, 0.9] {
+        windows.cuboid(Vec3::new(x - 0.22, 0.45, deep), Vec3::new(x + 0.22, 0.95, deep + 0.03), 0.0);
+    }
+    (walls.mesh(), roof.mesh(), windows.mesh())
+}
+
+/// A gondola's cabin, hanging from the cable at the origin: its hanger and its car.
+pub fn cabin() -> Mesh {
+    let mut solid = Solid::default();
+    solid.cuboid(Vec3::new(-0.03, -0.45, -0.03), Vec3::new(0.03, 0.0, 0.03), 0.0);
+    solid.cuboid(Vec3::new(-0.32, -1.05, -0.26), Vec3::new(0.32, -0.45, 0.26), 0.0);
+    solid.mesh()
+}
+
+/// A cable through `points`, a thin line seen from any side: two crossed strips along each step.
+pub fn cable(points: &[Vec3]) -> Mesh {
+    let mut solid = Solid::default();
+    let thick = 0.035;
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let along = (b - a).normalize_or(Vec3::X);
+        let side = along.cross(Vec3::Y).normalize_or(Vec3::Z) * thick;
+        let up = side.cross(along).normalize_or(Vec3::Y) * thick;
+        for d in [side, up] {
+            solid.triangle([a - d, a + d, b + d]);
+            solid.triangle([a - d, b + d, b - d]);
+            solid.triangle([a + d, a - d, b + d]);
+            solid.triangle([b + d, a - d, b - d]);
+        }
+    }
+    solid.mesh()
+}
+
+/// A verdict's burst: eight spikes of light round a bright middle, flat to the camera's side (it is turned to face it).
+pub fn burst() -> Mesh {
+    let mut solid = Solid::default();
+    for i in 0..8 {
+        let a = i as f32 * std::f32::consts::TAU / 8.0;
+        let (out, across) = (Vec3::new(a.cos(), a.sin(), 0.0), Vec3::new(-a.sin(), a.cos(), 0.0));
+        let reach = if i % 2 == 0 { 1.0 } else { 0.65 };
+        let (base, tip) = (out * 0.22, out * reach);
+        solid.triangle([base - across * 0.08, base + across * 0.08, tip]);
+        solid.triangle([base + across * 0.08, base - across * 0.08, tip]);
+    }
+    solid.gem(Vec3::ZERO, 0.2, 0.2, 0.2, 6, 0.0);
+    solid.mesh()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

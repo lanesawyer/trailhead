@@ -26,6 +26,10 @@ pub struct PeakOf(pub String);
 #[derive(Component)]
 pub struct MilestoneOf(pub &'static str);
 
+/// The flag on a project's summit, raised when one of its tasks is merged.
+#[derive(Component)]
+pub struct SummitFlag(pub String);
+
 /// What is under the pointer that a label names (a milestone's stage, a tent's sandbox), and where it stands.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
 pub struct PointedAt(pub Option<(String, Vec3)>);
@@ -87,7 +91,10 @@ fn spawn_peak(commands: &mut Commands, meshes: &mut Assets<Mesh>, scene: &Scene3
         }
         for (shape, material) in shapes {
             let part = (Mesh3d((*shape).clone()), MeshMaterial3d((*material).clone()), Pickable::default());
-            commands.spawn((part, ChildOf(marker)));
+            let mut part = commands.spawn((part, Transform::default(), ChildOf(marker)));
+            if *shape == &look.flag_mesh {
+                part.insert(SummitFlag(peak.spot.key.clone()));
+            }
         }
     }
     root

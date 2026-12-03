@@ -43,6 +43,7 @@ pub(super) struct Look {
     pub snow: Handle<StandardMaterial>,
     pub trail: Handle<StandardMaterial>,
     pub hiker: Handle<StandardMaterial>,
+    pub resting: Handle<StandardMaterial>,
     pub stone: Handle<StandardMaterial>,
     pub flag: Handle<StandardMaterial>,
     pub flare: Handle<StandardMaterial>,
@@ -57,8 +58,14 @@ pub(super) struct Look {
     door: Handle<StandardMaterial>,
     lit_door: Handle<StandardMaterial>,
     pub gear: Handle<StandardMaterial>,
+    pub window: Handle<StandardMaterial>,
+    pub burst_ok: Handle<StandardMaterial>,
+    pub burst_rework: Handle<StandardMaterial>,
     pub smoke: Handle<StandardMaterial>,
     pub lantern: Handle<StandardMaterial>,
+    pub lodge_mesh: [Handle<Mesh>; 3],
+    pub cabin_mesh: Handle<Mesh>,
+    pub burst_mesh: Handle<Mesh>,
     pub hiker_mesh: Handle<Mesh>,
     pub gear_mesh: Handle<Mesh>,
     pub smoke_mesh: Handle<Mesh>,
@@ -90,6 +97,8 @@ impl Look {
             paints.push(Paint { tone, handle: handle.clone(), glow });
             handle
         };
+        let (walls, roof, windows) = mesh::lodge(super::resort::STATION);
+        let lodge = [walls, roof, windows];
         let (hiker, gear) = mesh::hiker();
         let (smoke, fire) = mesh::flare();
         let (post, glass) = mesh::beacon();
@@ -105,11 +114,15 @@ impl Look {
             snow: make(token::PEAK_SNOW, 0.0, false),
             trail: make(token::FILL_ACCENT, 0.0, true),
             hiker: make(token::AGENT, HIKER_GLOW, false),
+            resting: make(token::AGENT, HIKER_GLOW * 0.25, false),
             stone: make(token::PEAK_CAIRN, STONE_GLOW, false),
             flag: make(token::FILL_ACCENT, FLAG_GLOW, false),
             flare: make(token::STATUS_WARN, FLARE_GLOW, true),
             beacon: make(token::PEAK_BEACON, BEACON_GLOW, true),
             gear: make(token::PEAK_GEAR, GEAR_GLOW, false),
+            window: make(token::PEAK_TENT_LIT, DOORWAY_GLOW, true),
+            burst_ok: make(token::STATUS_OK, FLARE_GLOW * 1.4, true),
+            burst_rework: make(token::STATUS_DANGER, FLARE_GLOW * 1.4, true),
             smoke: make(token::PEAK_CLOUD, CLOUD_GLOW, false),
             lantern: make(token::PEAK_FIRE, FIRE_GLOW, true),
             fire: make(token::PEAK_FIRE, FIRE_GLOW, true),
@@ -127,6 +140,9 @@ impl Look {
             ],
             door: make(token::PEAK_TENT_DOOR, 0.0, false),
             lit_door: make(token::PEAK_TENT_LIT, DOORWAY_GLOW, true),
+            lodge_mesh: lodge.map(|m| meshes.add(m)),
+            cabin_mesh: meshes.add(mesh::cabin()),
+            burst_mesh: meshes.add(mesh::burst()),
             hiker_mesh: meshes.add(hiker),
             gear_mesh: meshes.add(gear),
             smoke_mesh: meshes.add(smoke),

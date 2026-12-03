@@ -57,6 +57,8 @@ pub(super) struct LabelModel {
 const OVER_FLAG: f32 = 0.5;
 /// How far above a milestone the stage it marks is named.
 const OVER_MILESTONE: f32 = 1.0;
+/// How high over the lodge the resort is named.
+const OVER_RESORT: f32 = 3.0;
 /// How high over the middle of a camp its target is named.
 const OVER_CAMP: f32 = 2.4;
 
@@ -69,6 +71,8 @@ pub fn hiker_words(key: &str, run: Option<&RunStatus>, waits: Waits, pointed: bo
         Waits::Person => return (format!("{key} · waiting on your review"), status_tone(Status::InReview)),
         Waits::Review => return (format!("{key} · in review"), token::TEXT_DIM),
         Waits::Merge => return (format!("{key} · approved, merging"), token::TEXT_DIM),
+        Waits::Queued(0) => return (format!("{key} · next up"), token::TEXT_DIM),
+        Waits::Queued(ahead) => return (format!("{key} · {} in line", ahead + 1), token::TEXT_DIM),
     }
     let Some(run) = run else { return (key.to_string(), token::TEXT) };
     let spend = format!("${:.2}", run.spend.as_dollars());
@@ -104,6 +108,13 @@ fn wanted(
         let model = LabelModel { words: camp.words(), size: size::SMALL, tone: token::TEXT_DIM, at };
         out.push((format!("camp/{}", camp.target), model));
     }
+    if !shown.range.peaks.is_empty() {
+        let at = super::resort::resort_at(&shown.range);
+        let at = LabelAt { at: Vec3::new(at.x, OVER_RESORT, at.y), anchor: Anchor::Above, rank: 1 };
+        let model =
+            LabelModel { words: "the resort · lately merged".into(), size: size::SMALL, tone: token::TEXT_DIM, at };
+        out.push(("resort".into(), model));
+    }
     for peak in &shown.range.peaks {
         let key = &peak.spot.key;
         let words = shown.name(key).map_or_else(|| key.clone(), String::from);
@@ -115,6 +126,10 @@ fn wanted(
     for (HikerOf(key), at, to) in on_trail {
         let run = runs.iter().find(|r| r.status.task.0 == *key).map(|r| &r.status);
         let pointed = hiker.0.as_ref() == Some(key);
+        // Only the next in a queue is named until the pointer is on one, so a line doesn't stack a tower of labels.
+        if matches!(to.waits, Waits::Queued(ahead) if ahead > 0) && !pointed {
+            continue;
+        }
         let (words, tone) = hiker_words(key, run, to.waits, pointed);
         let rank = if pointed { 0 } else { 2 };
         let at = LabelAt { at: at.translation + Vec3::Y * HIKER_HEIGHT, anchor: Anchor::Beside, rank };
@@ -289,6 +304,8 @@ mod tests {
         let parked = hiker_words("T-1", None, Waits::Answer, false);
         assert_eq!(parked, ("T-1 · waiting on an answer".into(), token::STATUS_WARN));
         assert_eq!(hiker_words("T-1", None, Waits::Person, false).0, "T-1 · waiting on your review");
+        assert_eq!(hiker_words("T-1", None, Waits::Queued(0), false).0, "T-1 · next up");
+        assert_eq!(hiker_words("T-1", None, Waits::Queued(2), true).0, "T-1 · 3 in line");
     }
 
     #[test]

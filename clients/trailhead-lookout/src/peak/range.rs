@@ -19,6 +19,8 @@ const FACE_TURN: f32 = 0.3;
 const LOOK_HEIGHT: f32 = 0.32;
 /// How far in front of the summits the camera looks, so the valley in front, where the camps are, is in view.
 const LOOK_FORWARD: f32 = 0.6;
+/// How far past its middle the resort reaches, for the framing to take it in.
+const RESORT_REACH: f32 = 3.5;
 /// The least the camera stands back, and how much of the range's width it stands back to take it all in.
 const NEAREST_FRAME: f32 = 38.0;
 const FRAME_PER_WIDTH: f32 = 0.8;
@@ -138,10 +140,16 @@ impl Range {
     }
 
     /// Where the camera looks and how far back it stands to take in every peak.
+    /// The resort at the left end is taken in too.
     pub fn frame(&self) -> Frame {
+        let (mut low, mut high) = (-self.width() / 2.0, self.width() / 2.0);
+        if !self.peaks.is_empty() {
+            high = self.peaks.iter().map(|p| p.spot.center.x).fold(f32::MIN, f32::max) + RADIUS;
+            low = low.min(super::resort::resort_at(self).x - RESORT_REACH);
+        }
         Frame {
-            look_at: Vec3::new(0.0, terrain::HEIGHT * LOOK_HEIGHT, RADIUS * LOOK_FORWARD),
-            distance: (self.width() * FRAME_PER_WIDTH).max(NEAREST_FRAME),
+            look_at: Vec3::new((low + high) / 2.0, terrain::HEIGHT * LOOK_HEIGHT, RADIUS * LOOK_FORWARD),
+            distance: ((high - low) * FRAME_PER_WIDTH).max(NEAREST_FRAME),
         }
     }
 }

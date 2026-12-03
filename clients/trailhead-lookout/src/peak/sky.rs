@@ -9,7 +9,7 @@ use super::basecamp::Camps;
 use super::orbit::Orbit;
 use super::projects::Shown;
 use super::scenery::{self, CLOUD_SHAPES, Cloud};
-use super::{Framing, PeakLight, PeakPart, Scene3d, camp, mesh};
+use super::{Framing, PeakLight, PeakPart, Scene3d, camp, hikers, mesh, resort};
 use crate::widgets::Keyed;
 
 /// One of the woods' two meshes.
@@ -58,9 +58,14 @@ pub(super) fn sync_woods(
     if !(fresh || shown.is_changed() || camps.is_changed()) {
         return;
     }
-    let paths: Vec<Vec<Vec3>> =
-        camps.0.iter().flat_map(|c| c.serves.iter().filter_map(|p| camp::path(&shown.range, c, p))).collect();
-    let trees = scenery::trees(&shown.range, &paths, &camp::clearing(&camps.0));
+    let paths = camps.0.iter().flat_map(|c| c.serves.iter().filter_map(|p| camp::path(&shown.range, c, p)));
+    let lines = shown.range.peaks.iter().map(hikers::queue_line);
+    let paths: Vec<Vec<Vec3>> = paths.chain(lines).collect();
+    let mut clearings = camp::clearing(&camps.0);
+    if !shown.range.peaks.is_empty() {
+        clearings.push((resort::resort_at(&shown.range), resort::RESORT_ROOM));
+    }
+    let trees = scenery::trees(&shown.range, &paths, &clearings);
     if trees.is_empty() {
         return;
     }
