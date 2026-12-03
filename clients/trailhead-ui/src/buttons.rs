@@ -179,6 +179,7 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
+    use crate::button_icon;
 
     #[test]
     fn a_buttons_caption_is_set_in_place_and_its_icon_left_alone() {
