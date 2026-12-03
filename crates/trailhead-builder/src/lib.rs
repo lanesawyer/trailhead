@@ -3,7 +3,10 @@
 //! own, and keeps the newest build and the one before it under `<data dir>/shell` ([`Layout`]) for the launcher,
 //! `trailhead app`, to run.
 //!
-//! It never stops the server: a commit that doesn't build is recorded and skipped, and a newer one is tried.
+//! It never stops the server: a commit that doesn't build is recorded, and a newer one is built as soon as it lands.
+//! The one that failed is tried again on the builder's first look after it starts, and on a backoff from five minutes
+//! to an hour while it stays the head, since what failed it may have been the machine (a toolchain, the disk, the
+//! network) rather than the commit.
 
 mod config;
 mod layout;
@@ -11,9 +14,10 @@ mod tools;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use tokio::sync::{RwLock, watch};
 use tokio::task::JoinHandle;
 use trailhead_model::shell::{BuildError, MAX_CHANGES, ShellBuild};
@@ -29,10 +33,22 @@ const TAIL_LINES: usize = 40;
 /// without them.
 const CHANGES_WAIT: Duration = Duration::from_secs(5);
 
+/// How long after a commit fails the builder tries it again, doubling with each failure in a row up to
+/// [`RETRY_MAX`].
+const RETRY_FIRST: SignedDuration = SignedDuration::from_mins(5);
+const RETRY_MAX: SignedDuration = SignedDuration::from_hours(1);
+
+/// How long to wait after the `failures`th failure in a row of a commit before trying it again.
+fn retry_delay(failures: u32) -> SignedDuration {
+    // Four doublings pass the cap already; the clamp keeps a long run of failures from overflowing.
+    let doublings = failures.clamp(1, 8) - 1;
+    (RETRY_FIRST * 2_i32.pow(doublings)).min(RETRY_MAX)
+}
+
 /// What one look at the apps repo did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    /// The head is built already, failed already or is bad.
+    /// The head is built already, is bad, or failed and isn't due to be tried again.
     Idle,
     Built(String),
     Failed(String),
@@ -54,7 +70,16 @@ pub struct Builder<T> {
     /// Whether it builds the apps repo's connectors with the shell: the server's builder does, a launcher building
     /// its own window on another machine doesn't.
     connectors: bool,
+    /// Whether it has looked at a head yet: its first look tries a head that failed again at once.
+    looked: AtomicBool,
+    /// The commit that failed last and how many times in a row, since this builder started. Kept in memory only:
+    /// a restart tries the commit again anyway, and the backoff starts over from there.
+    failures: std::sync::Mutex<Option<(String, u32)>>,
+    now: Clock,
 }
+
+/// The time, as the builder reads it.
+type Clock = Arc<dyn Fn() -> Timestamp + Send + Sync>;
 
 impl<T: Tools> Builder<T> {
     pub fn new(tools: T, config: ShellConfig, repo: PathBuf, layout: Layout) -> Self {
@@ -67,6 +92,9 @@ impl<T: Tools> Builder<T> {
             origin: Arc::default(),
             built: Arc::new(watch::Sender::new(0)),
             connectors: false,
+            looked: AtomicBool::new(false),
+            failures: std::sync::Mutex::default(),
+            now: Arc::new(Timestamp::now),
         }
     }
 
@@ -89,7 +117,8 @@ impl<T: Tools> Builder<T> {
         }
     }
 
-    /// Looks at the base branch once, and builds its head when it is new: not built, not failed and not bad.
+    /// Looks at the base branch once, and builds its head when it is not built and not bad, unless it failed and
+    /// isn't due again ([`Builder::due`]).
     pub async fn step(&self) -> Result<Step, String> {
         let origin = self.tools.origin(&self.repo).await?;
         let known = self.origin.read().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(origin.url.as_str());
@@ -99,9 +128,11 @@ impl<T: Tools> Builder<T> {
         let head = self.tools.head(&origin).await?;
         let mut state = self.layout.load();
         let bad = self.layout.bad();
+        let first = !self.looked.swap(true, Ordering::Relaxed);
+        let failed = state.error.as_ref().filter(|e| e.rev == head);
         let seen = state.current.as_ref().map(|b| &b.rev) == Some(&head)
-            || state.error.as_ref().map(|e| &e.rev) == Some(&head)
-            || bad.contains(&head);
+            || bad.contains(&head)
+            || failed.is_some_and(|e| !first && !self.due(e));
         if seen {
             return Ok(Step::Idle);
         }
@@ -116,15 +147,22 @@ impl<T: Tools> Builder<T> {
                 if let Some(old) = old.filter(|o| !bad.contains(&o.rev)) {
                     state.previous = Some(old);
                 }
-                state.current = Some(Built { rev: head.clone(), at: Timestamp::now() });
+                state.current = Some(Built { rev: head.clone(), at: (self.now)() });
                 state.error = None;
+                *self.failures.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 tracing::info!(target: "shell", rev = short(&head), "the shell is built");
                 Step::Built(head)
             }
             Err(message) => {
                 tracing::warn!(target: "shell", rev = short(&head), error = %message, "the shell didn't build");
                 let output = tail(&self.layout.log(), TAIL_LINES);
-                state.error = Some(BuildError { rev: head.clone(), message, output, at: Timestamp::now() });
+                state.error = Some(BuildError { rev: head.clone(), message, output, at: (self.now)() });
+                let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+                let count = match failures.take() {
+                    Some((rev, n)) if rev == head => n + 1,
+                    _ => 1,
+                };
+                *failures = Some((head.clone(), count));
                 Step::Failed(head)
             }
         };
@@ -134,6 +172,14 @@ impl<T: Tools> Builder<T> {
             self.built.send_modify(|n| *n += 1);
         }
         Ok(step)
+    }
+
+    /// Whether the commit that failed with `error` is due to be tried again: [`retry_delay`] after it failed, by
+    /// how many times in a row it has failed here (once, when it failed before this builder started).
+    fn due(&self, error: &BuildError) -> bool {
+        let failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        let count = failures.as_ref().filter(|(rev, _)| *rev == error.rev).map_or(1, |(_, n)| *n);
+        (self.now)().duration_since(error.at) >= retry_delay(count)
     }
 
     async fn build(&self, origin: &Origin, rev: &str) -> Result<(), String> {

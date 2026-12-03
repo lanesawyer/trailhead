@@ -28,11 +28,18 @@ struct Fake {
     url: Mutex<Option<String>>,
     /// The connectors each build was asked to build.
     connectors: Mutex<Vec<Vec<String>>>,
+    /// The builder's clock, which a test moves.
+    now: Mutex<Timestamp>,
 }
 
 impl Fake {
     fn set_head(&self, rev: &str) {
         *self.head.lock().unwrap() = rev.into();
+    }
+
+    fn later(&self, mins: i64) {
+        let mut now = self.now.lock().unwrap();
+        *now += SignedDuration::from_mins(mins);
     }
 }
 
@@ -133,13 +140,26 @@ fn rig_with(connectors: bool) -> Rig {
     let layout = Layout::new(dir.path());
     let fake = std::sync::Arc::new(Fake::default());
     *fake.layout.lock().unwrap() = Some(layout.clone());
-    let config = ShellConfig::from_user_config("[shell]\nrepo = \"/apps\"\n").unwrap().unwrap();
-    let builder = Builder::new(fake.clone(), config, "/apps".into(), layout.clone());
+    let builder = builder_on(&fake, &layout);
     let builder = if connectors { builder.with_connectors() } else { builder };
     Rig { _dir: dir, layout, builder, fake }
 }
 
+/// A builder on the fake, reading the time from it.
+fn builder_on(fake: &std::sync::Arc<Fake>, layout: &Layout) -> Builder<std::sync::Arc<Fake>> {
+    let config = ShellConfig::from_user_config("[shell]\nrepo = \"/apps\"\n").unwrap().unwrap();
+    let mut builder = Builder::new(fake.clone(), config, "/apps".into(), layout.clone());
+    let clock = fake.clone();
+    builder.now = Arc::new(move || *clock.now.lock().unwrap());
+    builder
+}
+
 impl Rig {
+    /// The server restarting: a new builder on the same state.
+    fn restart(&mut self) {
+        self.builder = builder_on(&self.fake, &self.layout);
+    }
+
     async fn step_at(&self, head: &str) -> Step {
         self.fake.set_head(head);
         self.builder.step().await.unwrap()
@@ -226,7 +246,7 @@ fn a_github_remote_is_owner_and_name_in_its_usual_forms() {
 }
 
 #[tokio::test]
-async fn a_failed_build_keeps_the_current_one_and_is_not_tried_again() {
+async fn a_failed_build_keeps_the_current_one_and_is_tried_again_on_a_backoff() {
     let rig = rig();
     rig.step_at("a").await;
     rig.fake.failing.lock().unwrap().insert("b".into());
@@ -237,11 +257,61 @@ async fn a_failed_build_keeps_the_current_one_and_is_not_tried_again() {
     assert!(error.output.contains("error: in b"), "{}", error.output);
     assert_eq!(rig.builds(), ["a"]);
 
-    assert_eq!(rig.step_at("b").await, Step::Idle);
-    assert_eq!(rig.built(), ["a", "b"]);
+    rig.fake.later(4);
+    assert_eq!(rig.step_at("b").await, Step::Idle, "not before five minutes");
+    rig.fake.later(1);
+    assert_eq!(rig.step_at("b").await, Step::Failed("b".into()), "tried again five minutes after it failed");
+    rig.fake.later(9);
+    assert_eq!(rig.step_at("b").await, Step::Idle, "then ten after the second failure");
+    rig.fake.later(1);
+    assert_eq!(rig.step_at("b").await, Step::Failed("b".into()));
+    assert_eq!(rig.built(), ["a", "b", "b", "b"]);
+    assert_eq!(rig.slots(), (some("a"), None), "the current build stays through every failure");
+    assert_eq!(rig.layout.read().error.unwrap().at, *rig.fake.now.lock().unwrap(), "the failure is the last one");
+
+    rig.fake.failing.lock().unwrap().clear();
+    rig.fake.later(20);
+    assert_eq!(rig.step_at("b").await, Step::Built("b".into()), "what failed it went away");
+    assert_eq!(rig.slots(), (some("b"), some("a")));
+    assert_eq!(rig.layout.read().error, None);
+}
+
+#[test]
+fn the_backoff_doubles_from_five_minutes_to_an_hour() {
+    let mins: Vec<i64> = [0, 1, 2, 3, 4, 5, 6, u32::MAX].map(|n| retry_delay(n).as_mins()).into();
+    assert_eq!(mins, [5, 5, 10, 20, 40, 60, 60, 60]);
+}
+
+#[tokio::test]
+async fn a_newer_head_is_built_at_once_while_a_failed_one_waits() {
+    let rig = rig();
+    rig.step_at("a").await;
+    rig.fake.failing.lock().unwrap().insert("b".into());
+    rig.step_at("b").await;
     assert_eq!(rig.step_at("c").await, Step::Built("c".into()), "a newer head is tried");
     assert_eq!(rig.slots(), (some("c"), some("a")));
     assert_eq!(rig.layout.read().error, None);
+}
+
+#[tokio::test]
+async fn a_failed_build_is_tried_again_on_the_first_look_after_the_builder_starts() {
+    let mut rig = rig();
+    rig.step_at("a").await;
+    rig.fake.failing.lock().unwrap().insert("b".into());
+    rig.step_at("b").await;
+    assert_eq!(rig.step_at("b").await, Step::Idle);
+
+    rig.restart();
+    assert_eq!(rig.step_at("b").await, Step::Failed("b".into()), "at once, not after the backoff");
+    assert_eq!(rig.step_at("b").await, Step::Idle, "and only on the first look");
+    rig.fake.later(5);
+    assert_eq!(rig.step_at("b").await, Step::Failed("b".into()), "the backoff starts over");
+
+    rig.restart();
+    rig.fake.failing.lock().unwrap().clear();
+    assert_eq!(rig.step_at("b").await, Step::Built("b".into()));
+    assert_eq!((rig.slots(), rig.layout.read().error), ((some("b"), some("a")), None));
+    assert_eq!(rig.built(), ["a", "b", "b", "b", "b"]);
 }
 
 #[tokio::test]
