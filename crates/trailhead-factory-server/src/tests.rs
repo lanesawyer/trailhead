@@ -305,7 +305,9 @@ fn check_says_when_the_harness_has_no_usable_model_credential() {
     assert_eq!(crate::check::harness_credential_line(trailhead_plugins::CLAUDE_CODE, true, true), None);
     assert_eq!(crate::check::harness_credential_line(trailhead_plugins::CLAUDE_CODE, false, false), None);
     assert!(
-        crate::check::harness_credential_line("codex", true, false).unwrap().contains("can't use CLAUDE_CODE_OAUTH_TOKEN")
+        crate::check::harness_credential_line("codex", true, false)
+            .unwrap()
+            .contains("can't use CLAUDE_CODE_OAUTH_TOKEN")
     );
     assert!(
         crate::check::harness_credential_line(trailhead_plugins::CLAUDE_CODE, false, true)
