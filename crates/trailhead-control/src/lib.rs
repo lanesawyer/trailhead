@@ -32,6 +32,10 @@ mod usage;
 
 pub use core_tracker::CoreTracker;
 pub use pool::Refreshed;
+
+/// `infra::MAX_RESOURCE_WAITS`, for the tests that play out every wait.
+#[doc(hidden)]
+pub const MAX_RESOURCE_WAITS: u32 = infra::MAX_RESOURCE_WAITS;
 pub use status::StatusBoard;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -326,6 +330,12 @@ impl Factory {
     #[doc(hidden)]
     pub fn caches_pr_files(&self, task: &TaskKey) -> bool {
         self.merger.lists(task)
+    }
+
+    /// Whether the merger remembers what the host said of a carried verdict on this task's PR (for tests).
+    #[doc(hidden)]
+    pub fn remembers_carried(&self, task: &TaskKey) -> bool {
+        self.merger.carries(task)
     }
 
     /// A factory with one target, the default: what a file with `[factory.compute]` (or neither) means.
