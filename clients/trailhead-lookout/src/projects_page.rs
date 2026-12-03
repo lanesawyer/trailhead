@@ -19,17 +19,10 @@ use crate::board::View;
 use crate::project::OpenProject;
 use crate::project_form::NewProject;
 use crate::widgets::{
-    self, BesideSidebar, ButtonKind, CellAlign, ColumnWidth, Icon, Keyed, Progress, ScrollDown, TableColumn, button,
-    matches_search, progress_bar, set_text, size, space, spawn_search_field, table_head, table_row, text, text_dim,
-    toggle_switch,
+    self, BesideSidebar, ButtonKind, CellAlign, ColumnWidth, Icon, Keyed, Progress, TableColumn, button, extent,
+    matches_search, progress_bar, scroll_body, scroll_frame, set_display, set_text, size, space, spawn_search_field,
+    table_head, table_row, text, text_dim, toggle_switch,
 };
-
-/// How wide the key column is: room for a ten-letter key.
-const KEY_WIDTH: f32 = 90.0;
-/// How wide the open and done columns are.
-const COUNT_WIDTH: f32 = 70.0;
-/// How wide the progress column is: the bar and its percentage.
-const PROGRESS_WIDTH: f32 = 200.0;
 
 /// What the page lists: the projects whose key or name has every word of `query`, and archived ones only when asked.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
@@ -100,10 +93,10 @@ pub fn project_rows<'a>(
 fn columns() -> Vec<TableColumn> {
     vec![
         TableColumn::new("Name", ColumnWidth::Fill, CellAlign::Start),
-        TableColumn::new("Key", ColumnWidth::Fixed(KEY_WIDTH), CellAlign::Start),
-        TableColumn::new("Open", ColumnWidth::Fixed(COUNT_WIDTH), CellAlign::End),
-        TableColumn::new("Done", ColumnWidth::Fixed(COUNT_WIDTH), CellAlign::End),
-        TableColumn::new("Progress", ColumnWidth::Fixed(PROGRESS_WIDTH), CellAlign::Start),
+        TableColumn::new("Key", ColumnWidth::Fixed(extent::TABLE_CODE_WIDTH), CellAlign::Start),
+        TableColumn::new("Open", ColumnWidth::Fixed(extent::TABLE_NUMBER_WIDTH), CellAlign::End),
+        TableColumn::new("Done", ColumnWidth::Fixed(extent::TABLE_NUMBER_WIDTH), CellAlign::End),
+        TableColumn::new("Progress", ColumnWidth::Fixed(extent::TABLE_BAR_WIDTH), CellAlign::Start),
     ]
 }
 
@@ -205,31 +198,11 @@ fn spawn_page(mut commands: Commands, filter: Res<ProjectsFilter>, mut rows: Res
 
     let columns = columns();
     commands.queue_spawn_scene(table_head(&columns)).insert(ChildOf(panel));
-    // The rows and their scrollbar share a row, so the bar runs the rows' height.
-    let frame = commands
-        .spawn((
-            Node { flex_grow: 1.0, min_height: px(0), column_gap: px(space::CONTROLS), ..default() },
-            ChildOf(panel),
-        ))
-        .id();
-    let scroll = commands
-        .spawn((
-            Node {
-                flex_grow: 1.0,
-                min_width: px(0),
-                min_height: px(0),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-            ScrollDown,
-            ChildOf(frame),
-        ))
-        .id();
+    // The rows scroll under the table's head; the bar runs along them only, in the page's padding.
+    let frame = commands.spawn((scroll_frame(), ChildOf(panel))).id();
+    let scroll = commands.spawn((scroll_body(), ChildOf(frame))).id();
     commands.spawn((Node { flex_direction: FlexDirection::Column, ..default() }, ProjectsBody, ChildOf(scroll)));
-    commands
-        .queue_spawn_scene(bsn! { @text_dim("", size::SECONDARY) Node { margin: { UiRect::top(px(space::ROWS)) } } })
-        .insert((EmptyNote, ChildOf(scroll)));
+    commands.queue_spawn_scene(text_dim("", size::SECONDARY)).insert((EmptyNote, ChildOf(scroll)));
     commands.queue_spawn_scene(widgets::scrollbar(scroll, ControlOrientation::Vertical)).insert(ChildOf(frame));
 }
 
@@ -320,12 +293,7 @@ fn sync_rows(
                 }
                 let Ok(part) = parts.get(e) else { continue };
                 if *part == RowText::Archived {
-                    if let Ok(mut node) = nodes.get_mut(e) {
-                        let shown = if row.archived { Display::Flex } else { Display::None };
-                        if node.display != shown {
-                            node.display = shown;
-                        }
-                    }
+                    set_display(&mut nodes, e, row.archived);
                     continue;
                 }
                 let words = match part {

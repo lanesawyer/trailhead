@@ -248,6 +248,11 @@ fn shots() {
     shot.world_mut().resource_mut::<Selection>().0 = None;
     settle(&mut shot);
 
+    // Every project in a table, its rows scrolling under the head.
+    go(&mut shot, View::Projects);
+    save(&mut shot, "projects");
+    go(&mut shot, View::Board);
+
     // The answer form on a question the factory parked on: Send, and Set aside beside it.
     let question = Some((sid("c1"), "Which keys rotate first?".to_string()));
     shot.world_mut().trigger(OpenComposer { key: "OPS-1".into(), answer: question });

@@ -123,6 +123,12 @@ pub mod extent {
     pub const SEARCH_WIDTH: f32 = 220.0;
     /// The label's column in a sidebar field, so the values line up down the sidebar.
     pub const FIELD_LABEL_WIDTH: f32 = 90.0;
+    /// A table's column of counts or short numbers (`ColumnWidth::Fixed`): room for a heading such as "Open".
+    pub const TABLE_NUMBER_WIDTH: f32 = 70.0;
+    /// A table's column of short codes or keys: room for ten capitals.
+    pub const TABLE_CODE_WIDTH: f32 = 90.0;
+    /// A table's column holding a progress bar and its percentage.
+    pub const TABLE_BAR_WIDTH: f32 = 200.0;
     /// A detail modal's width: room for a main column and its sidebar (`spawn_detail_panes`).
     pub const DETAIL_WIDTH: f32 = 960.0;
     /// The sidebar of facts in a detail modal.

@@ -691,6 +691,7 @@ comment. The scale underneath (`step`: 2, 4, 8, 12) is private to the kit: name 
 | `SCROLLBAR_WIDTH`, `SCROLLBAR_GAP`, `SCROLLBAR_INSET` | 6, 3, 3 | How thick a scrollbar is, its gap from its area (it sits in the middle of `space::PANEL_INSET`), and a horizontal bar's inset from the bottom |
 | `SEARCH_WIDTH` | 220 | A search box in a row of controls |
 | `FIELD_LABEL_WIDTH` | 90 | The label column in a sidebar field |
+| `TABLE_NUMBER_WIDTH`, `TABLE_CODE_WIDTH`, `TABLE_BAR_WIDTH` | 70, 90, 200 | A table's column (`ColumnWidth::Fixed`) of counts, of short codes or keys, and of a progress bar with its percentage |
 | `DETAIL_WIDTH`, `DETAIL_SIDEBAR_WIDTH` | 960, 280 | A detail modal and its sidebar of facts |
 | `SETTINGS_TABS_WIDTH` | 180 | The tabs down the side of a settings modal with pages |
 | `TILE_PICTURE_WIDTH`, `TILE_PICTURE_HEIGHT` | 104, 64 | A choice tile's picture |
