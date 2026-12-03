@@ -73,6 +73,12 @@ pub mod token {
     /// The stones of the cairns beside a trail, and the posts of its gate and flag: paler than the rock they stand
     /// on, so they read against it.
     pub const PEAK_CAIRN: Token = Token::new("lookout.peak.cairn");
+    /// A basecamp: a tent's canvas, a busy tent lit from inside, one frosted while its sandbox wakes, and the
+    /// campfire.
+    pub const PEAK_TENT: Token = Token::new("lookout.peak.tent");
+    pub const PEAK_TENT_LIT: Token = Token::new("lookout.peak.tent.lit");
+    pub const PEAK_FROST: Token = Token::new("lookout.peak.frost");
+    pub const PEAK_FIRE: Token = Token::new("lookout.peak.fire");
 }
 
 /// The background token of a status column.
@@ -220,6 +226,11 @@ pub fn paint(theme: &mut Theme) {
     theme.paint_both(&token::PEAK_ROCK, Color::oklch(0.52, 0.035, 265.0), Color::oklch(0.64, 0.03, 60.0));
     theme.paint_both(&token::PEAK_SNOW, Color::oklch(0.90, 0.035, 250.0), Color::oklch(0.97, 0.012, 240.0));
     theme.paint_both(&token::PEAK_CAIRN, Color::oklch(0.74, 0.02, 80.0), Color::oklch(0.86, 0.025, 80.0));
+    // A camp: dark canvas by night, a lantern's glow through a busy tent's, frost on a waking one, the fire.
+    theme.paint_both(&token::PEAK_TENT, Color::oklch(0.52, 0.06, 150.0), Color::oklch(0.55, 0.09, 145.0));
+    theme.paint_both(&token::PEAK_TENT_LIT, Color::oklch(0.84, 0.13, 78.0), Color::oklch(0.80, 0.15, 70.0));
+    theme.paint_both(&token::PEAK_FROST, Color::oklch(0.88, 0.05, 220.0), Color::oklch(0.90, 0.045, 225.0));
+    theme.paint_both(&token::PEAK_FIRE, Color::oklch(0.78, 0.17, 55.0), Color::oklch(0.74, 0.18, 50.0));
 }
 
 #[cfg(test)]

@@ -185,6 +185,38 @@ pub fn flag() -> Mesh {
     solid.mesh()
 }
 
+/// A tent: an A-frame of canvas, its ridge running back from its door toward -z, standing on the origin.
+pub fn tent() -> Mesh {
+    let mut solid = Solid::default();
+    let (half, high, front, back) = (0.55, 0.85, 0.6, -0.6);
+    let ridge = |z: f32| Vec3::new(0.0, high, z);
+    let left = |z: f32| Vec3::new(-half, 0.0, z);
+    let right = |z: f32| Vec3::new(half, 0.0, z);
+    solid.triangle([left(front), right(front), ridge(front)]);
+    solid.triangle([right(back), left(back), ridge(back)]);
+    solid.triangle([left(back), left(front), ridge(front)]);
+    solid.triangle([left(back), ridge(front), ridge(back)]);
+    solid.triangle([right(front), right(back), ridge(back)]);
+    solid.triangle([right(front), ridge(back), ridge(front)]);
+    solid.mesh()
+}
+
+/// A campfire's flame: a gem of fire standing over its logs.
+pub fn flame() -> Mesh {
+    let mut solid = Solid::default();
+    solid.gem(Vec3::Y * 0.28, 0.2, 0.42, 0.12, 5, 0.2);
+    solid.mesh()
+}
+
+/// A campfire's logs: a few laid in a star round the middle.
+pub fn logs() -> Mesh {
+    let mut solid = Solid::default();
+    for i in 0..4 {
+        solid.cuboid(Vec3::new(-0.06, 0.0, -0.38), Vec3::new(0.06, 0.1, 0.38), i as f32 * 0.8);
+    }
+    solid.mesh()
+}
+
 /// How high a parked hiker's flare rises over it.
 pub const FLARE_HEIGHT: f32 = 6.0;
 

@@ -8,7 +8,8 @@ use bevy::prelude::*;
 use trailhead_factory::RunStatus;
 use trailhead_ui::set_text;
 
-use super::climb::MilestoneHover;
+use super::basecamp::Camps;
+use super::climb::PointedAt;
 use super::hikers::{ClimbTo, HikerHover, HikerOf};
 use super::mesh::{FLAG_TOP, HIKER_HEIGHT};
 use super::orbit::Orbit;
@@ -55,6 +56,8 @@ pub(super) struct LabelModel {
 const OVER_FLAG: f32 = 0.5;
 /// How far above a milestone the stage it marks is named.
 const OVER_MILESTONE: f32 = 1.0;
+/// How high over the middle of a camp its target is named.
+const OVER_CAMP: f32 = 2.4;
 
 /// What a hiker's label says: its task and spend; a parked one, that it waits on an answer, in the warning tone; and
 /// under the pointer, its phase, steps and last tool too.
@@ -81,14 +84,20 @@ type Hikers<'w, 's> = Query<'w, 's, (&'static HikerOf, &'static Transform, &'sta
 /// The labels wanted now: the stage under the pointer first, then the peaks' names, then the hikers.
 fn wanted(
     shown: &Shown,
-    (milestone, hiker): (&MilestoneHover, &HikerHover),
+    (pointed, hiker): (&PointedAt, &HikerHover),
+    camps: &Camps,
     hikers: &Hikers,
     runs: &Query<&Run>,
 ) -> Vec<(String, LabelModel)> {
     let mut out = Vec::new();
-    if let Some((stage, at)) = milestone.0 {
-        let at = LabelAt { at: at + Vec3::Y * OVER_MILESTONE, anchor: Anchor::Above, rank: 0 };
-        out.push(("hover".into(), LabelModel { words: stage.into(), size: size::SMALL, tone: token::TEXT, at }));
+    if let Some((words, at)) = &pointed.0 {
+        let at = LabelAt { at: *at + Vec3::Y * OVER_MILESTONE, anchor: Anchor::Above, rank: 0 };
+        out.push(("pointed".into(), LabelModel { words: words.clone(), size: size::SMALL, tone: token::TEXT, at }));
+    }
+    for camp in &camps.0 {
+        let at = LabelAt { at: Vec3::new(camp.at.x, OVER_CAMP, camp.at.y), anchor: Anchor::Above, rank: 1 };
+        let model = LabelModel { words: camp.words(), size: size::SMALL, tone: token::TEXT_DIM, at };
+        out.push((format!("camp/{}", camp.target), model));
     }
     for peak in &shown.range.peaks {
         let key = &peak.spot.key;
@@ -117,7 +126,7 @@ pub(super) fn sync_labels(
     panel: Query<Entity, With<MapPanel>>,
     layer: Query<Entity, With<LabelLayer>>,
     shown: Res<Shown>,
-    hover: (Res<MilestoneHover>, Res<HikerHover>),
+    hover: (Res<PointedAt>, Res<HikerHover>, Res<Camps>),
     hikers: Hikers,
     runs: Query<&Run>,
     mut drawn: Local<(Option<Entity>, Keyed<LabelModel>)>,
@@ -133,7 +142,7 @@ pub(super) fn sync_labels(
         drawn.1.forget();
         drawn.0 = Some(layer);
     }
-    let labels = wanted(&shown, (&hover.0, &hover.1), &hikers, &runs);
+    let labels = wanted(&shown, (&hover.0, &hover.1), &hover.2, &hikers, &runs);
     drawn.1.sync(
         &mut commands,
         &[(layer, labels)],

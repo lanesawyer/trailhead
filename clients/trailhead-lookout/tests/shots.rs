@@ -19,7 +19,7 @@ use trailhead_lookout::inspector::{OpenComposer, Selection, Subject};
 use trailhead_lookout::logs::{LogItem, LogUpdate};
 use trailhead_lookout::peak::orbit::Orbit;
 use trailhead_lookout::peak::projects::{FilterMenu, ProjectChoices, Shown};
-use trailhead_lookout::peak::{Framing, HikerHover, HikerOf, MapMode, MilestoneHover, MilestoneOf};
+use trailhead_lookout::peak::{Camps, Framing, HikerHover, HikerOf, MapMode, MilestoneOf, PointedAt};
 use trailhead_lookout::pictures::{OpenFolds, PictureBytes, WantsPicture};
 use trailhead_lookout::settings::{FACTORY_SETTINGS, LOGS_SETTINGS};
 use trailhead_shell::connection::{Api, Connection};
@@ -136,23 +136,33 @@ fn factory() -> FactoryItem {
 }
 
 /// Runs in every phase, so the hikers stand at five heights on TRAIL's peak, two of them in one phase, a run on each
-/// of two other projects' peaks, and OPS-1 parked on a question in a second repo.
+/// of two other projects' peaks, and OPS-1 parked on a question; each run in a sandbox, on Sprites or on Docker, with
+/// a few idle, one paused for OPS-1 and one broken, so both basecamps show every kind of tent.
 fn climbing() -> FactoryItem {
-    let run = |task: &str, phase| RunStatus {
+    let run = |task: &str, phase, sandbox: &str| RunStatus {
         task: TaskKey(task.into()),
         phase,
-        sandbox: None,
+        sandbox: Some(sandbox.into()),
         steps: 12,
         tool_calls: 20,
         spend: Usd(640_000),
-        last_tool: None,
+        last_tool: Some("Edit".into()),
         started: 0,
         phase_started: 0,
     };
-    let snapshot = |runs| FactorySnapshot {
+    let sandbox = |name: &str, target: &str, state, task: Option<&str>| SandboxStatus {
+        name: name.into(),
+        target: Some(target.into()),
+        state,
+        task: task.map(|t| TaskKey(t.into())),
+        role: task.map(|_| "worker".into()),
+        warm: true,
+        own: false,
+    };
+    let snapshot = |runs, sandboxes| FactorySnapshot {
         control: ControlState::Up,
         last_error: None,
-        sandboxes: Vec::new(),
+        sandboxes,
         runs,
         seq: 2,
         holding: None,
@@ -162,20 +172,38 @@ fn climbing() -> FactoryItem {
         queue: Vec::new(),
         usage: Vec::new(),
     };
-    let trail = vec![
-        run("TRAIL-2", RunPhase::Preparing { cold: false }),
-        run("TRAIL-7", RunPhase::Agent),
-        run("TRAIL-3", RunPhase::Checks),
-        run("TRAIL-4", RunPhase::Checks),
-        run("TRAIL-6", RunPhase::Reviewing),
-        run("BDE-12", RunPhase::Agent),
-        run("HYF-4", RunPhase::Publishing),
-    ];
-    // OPS-1 waits on an answer, its run over: parked on its trail with a flare.
-    let ops = Vec::new();
+    let busy = |name, target, task| sandbox(name, target, SandboxState::Busy, Some(task));
+    let trail = snapshot(
+        vec![
+            run("TRAIL-2", RunPhase::Preparing { cold: false }, "trail-2-a1"),
+            run("TRAIL-7", RunPhase::Agent, "trail-7-a1"),
+            run("TRAIL-3", RunPhase::Checks, "trail-3-a1"),
+            run("TRAIL-4", RunPhase::Checks, "trail-4-a1"),
+            run("TRAIL-6", RunPhase::Reviewing, "trail-6-a1"),
+        ],
+        vec![
+            busy("trail-2-a1", "sprites", "TRAIL-2"),
+            busy("trail-7-a1", "sprites", "TRAIL-7"),
+            busy("trail-3-a1", "sprites", "TRAIL-3"),
+            busy("trail-4-a1", "sprites", "TRAIL-4"),
+            busy("trail-6-a1", "sprites", "TRAIL-6"),
+            sandbox("pool-1", "sprites", SandboxState::Idle, None),
+            sandbox("pool-2", "sprites", SandboxState::Broken, None),
+        ],
+    );
+    let bde = snapshot(
+        vec![run("BDE-12", RunPhase::Agent, "bde-12-a1")],
+        vec![busy("bde-12-a1", "docker", "BDE-12"), sandbox("dock-1", "docker", SandboxState::Idle, None)],
+    );
+    let hyf =
+        snapshot(vec![run("HYF-4", RunPhase::Publishing, "hyf-4-a1")], vec![busy("hyf-4-a1", "sprites", "HYF-4")]);
+    // OPS-1 waits on an answer, its run over: parked on its trail with a flare, its sandbox paused.
+    let ops = snapshot(Vec::new(), vec![sandbox("ops-1-a1", "sprites", SandboxState::Paused, Some("OPS-1"))]);
     FactoryItem(FactoryUpdate::Snapshot(vec![
-        RepoSnapshot { repo: "o/r".into(), snapshot: snapshot(trail) },
-        RepoSnapshot { repo: "o/ops".into(), snapshot: snapshot(ops) },
+        RepoSnapshot { repo: "o/trailhead".into(), snapshot: trail },
+        RepoSnapshot { repo: "o/bde".into(), snapshot: bde },
+        RepoSnapshot { repo: "o/hyf".into(), snapshot: hyf },
+        RepoSnapshot { repo: "o/ops".into(), snapshot: ops },
     ]))
 }
 
@@ -325,11 +353,23 @@ fn shots() {
         checks.sort_by(|a, b| a.x.total_cmp(&b.x));
         checks.last().copied().expect("TRAIL's cairn")
     };
-    shot.world_mut().resource_mut::<MilestoneHover>().0 = Some(("Checks", cairn));
+    shot.world_mut().resource_mut::<PointedAt>().0 = Some(("Checks".into(), cairn));
     settle(&mut shot);
     save(&mut shot, "peak-pointed");
     shot.world_mut().resource_mut::<HikerHover>().0 = None;
-    shot.world_mut().resource_mut::<MilestoneHover>().0 = None;
+    shot.world_mut().resource_mut::<PointedAt>().0 = None;
+    // The basecamps close up, from just above the valley floor: Sprites' tents lit, frosted, paused, idle and fallen
+    // in, Docker's beside it, and the paths from them to the trails.
+    let sprites = shot.world().resource::<Camps>().0.iter().find(|c| c.target == "sprites").map(|c| c.at).unwrap();
+    let mut framing = *shot.world().resource::<Framing>();
+    framing.0.look_at = Vec3::new(sprites.x, 1.5, sprites.y - 3.0);
+    shot.world_mut().insert_resource(framing);
+    *shot.world_mut().resource_mut::<Orbit>() = Orbit::new(0.25, 0.42, 16.0);
+    settle(&mut shot);
+    save(&mut shot, "peak-basecamp");
+    shot.set_theme(ShotTheme::Light);
+    save(&mut shot, "peak-basecamp");
+    shot.set_theme(ShotTheme::Dark);
 
     // The filter open, Operations and Haunt Your Friends hidden: the range closes up round the rest.
     for key in ["OPS", "HYF"] {

@@ -16,9 +16,12 @@
 //! map's panel lets the pointer through to the meshes under it ([`Pickable`] that doesn't block), and takes the drags
 //! and wheel that land on it, not on a node above it, for the orbit.
 
+mod basecamp;
+pub mod camp;
 mod climb;
 mod hikers;
 mod labels;
+mod look;
 pub mod mesh;
 pub mod orbit;
 pub mod place;
@@ -36,13 +39,15 @@ use trailhead_ui::{Appearance, DRAG_THRESHOLD, ThemeColors};
 
 use crate::board::View;
 use crate::map::MapPanel;
-use crate::widgets::{Token, token};
+use crate::widgets::token;
 
+use look::{Look, Paint};
 use orbit::Orbit;
 use projects::{ProjectChoices, Shown};
 use range::Frame;
 
-pub use climb::{MilestoneHover, MilestoneOf, PeakOf};
+pub use basecamp::{Camps, TentOf};
+pub use climb::{MilestoneOf, PeakOf, PointedAt};
 pub use hikers::{HikerHover, HikerOf};
 
 /// How the trail map is drawn: the 3D range, or the flat map of camps and waypoints it is replacing, kept until the
@@ -76,13 +81,6 @@ const MOONLIGHT: f32 = 2_800.0;
 const SUNLIGHT: f32 = 9_000.0;
 const NIGHT_AMBIENT: f32 = 380.0;
 const DAY_AMBIENT: f32 = 700.0;
-/// How brightly a hiker glows in its own color, as a headlamp would.
-const HIKER_GLOW: f32 = 0.6;
-/// How brightly the flag on a summit glows, so the accent reads by night.
-const FLAG_GLOW: f32 = 0.35;
-/// How brightly a parked hiker's flare burns.
-const FLARE_GLOW: f32 = 1.0;
-
 /// The orbit the camera starts on: a little round from straight on to the trails' faces, a little above the feet;
 /// how far back it stands is the range's framing.
 const FIRST_YAW: f32 = 0.3;
@@ -111,7 +109,8 @@ impl Plugin for PeakUiPlugin {
             .init_resource::<Framing>()
             .init_resource::<ProjectChoices>()
             .init_resource::<Shown>()
-            .init_resource::<climb::MilestoneHover>()
+            .init_resource::<PointedAt>()
+            .init_resource::<Camps>()
             .init_resource::<hikers::HikerHover>()
             .add_systems(Startup, projects::load_choices)
             .add_systems(OnEnter(MapMode::Peak), spawn_scene)
@@ -124,8 +123,9 @@ impl Plugin for PeakUiPlugin {
             .add_systems(
                 Update,
                 (
-                    (fit_camera, projects::pick, frame_camera, turn_camera, paint_scene).chain(),
-                    (climb::sync_peaks, hikers::sync_hikers, hikers::walk_hikers, projects::sync_filter).chain(),
+                    (fit_camera, projects::pick, basecamp::pick_camps, frame_camera, turn_camera, paint_scene).chain(),
+                    (climb::sync_peaks, basecamp::sync_camps, hikers::sync_hikers, hikers::walk_hikers).chain(),
+                    projects::sync_filter,
                     (labels::sync_labels, labels::write_words, labels::place_labels).chain(),
                 )
                     .chain()
@@ -155,31 +155,6 @@ impl Default for Framing {
     }
 }
 
-/// A material the scene paints from a token, and how brightly it glows in its own color.
-struct Paint {
-    tone: Token,
-    handle: Handle<StandardMaterial>,
-    glow: f32,
-}
-
-/// The materials and shapes the scene draws with, made once when it appears.
-struct Look {
-    ground: Handle<StandardMaterial>,
-    rock: Handle<StandardMaterial>,
-    snow: Handle<StandardMaterial>,
-    trail: Handle<StandardMaterial>,
-    hiker: Handle<StandardMaterial>,
-    stone: Handle<StandardMaterial>,
-    flag: Handle<StandardMaterial>,
-    flare: Handle<StandardMaterial>,
-    hiker_mesh: Handle<Mesh>,
-    flare_mesh: Handle<Mesh>,
-    cairn_mesh: Handle<Mesh>,
-    gate_mesh: Handle<Mesh>,
-    pole_mesh: Handle<Mesh>,
-    flag_mesh: Handle<Mesh>,
-}
-
 /// What the scene keeps while it is shown: its materials, each with the token it is painted in, and its shapes.
 #[derive(Resource)]
 struct Scene3d {
@@ -191,43 +166,16 @@ struct Scene3d {
     dragged: bool,
 }
 
-/// Makes the scene's materials, each painted from its token by [`paint_scene`].
-fn materials(materials: &mut Assets<StandardMaterial>) -> (Vec<Paint>, [Handle<StandardMaterial>; 8]) {
-    let mut paints = Vec::new();
-    let mut make = |tone: Token, glow: f32, unlit: bool| {
-        let handle = materials.add(StandardMaterial {
-            perceptual_roughness: 1.0,
-            reflectance: 0.1,
-            unlit,
-            double_sided: false,
-            ..default()
-        });
-        paints.push(Paint { tone, handle: handle.clone(), glow });
-        handle
-    };
-    let handles = [
-        make(token::PEAK_GROUND, 0.0, false),
-        make(token::PEAK_ROCK, 0.0, false),
-        make(token::PEAK_SNOW, 0.0, false),
-        make(token::FILL_ACCENT, 0.0, true),
-        make(token::AGENT, HIKER_GLOW, false),
-        make(token::PEAK_CAIRN, 0.0, false),
-        make(token::FILL_ACCENT, FLAG_GLOW, false),
-        make(token::STATUS_WARN, FLARE_GLOW, true),
-    ];
-    (paints, handles)
-}
-
 fn spawn_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut store: ResMut<Assets<StandardMaterial>>,
     mut ui_camera: Query<&mut Camera, With<Camera2d>>,
 ) {
-    let (paints, [ground, rock, snow, trail, hiker, stone, flag, flare]) = materials(&mut store);
+    let (look, paints) = Look::new(&mut store, &mut meshes);
     commands.spawn((
         Mesh3d(meshes.add(Circle::new(GROUND_REACH))),
-        MeshMaterial3d(ground.clone()),
+        MeshMaterial3d(look.ground.clone()),
         Pickable::default(),
         Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
             .with_translation(Vec3::NEG_Y * 0.01),
@@ -252,27 +200,13 @@ fn spawn_scene(
     ));
     commands.spawn((Transform::default(), Visibility::default(), climb::RangeRoot, PeakPart));
     commands.spawn((Transform::default(), Visibility::default(), hikers::HikerRoot, PeakPart));
+    commands.spawn((Transform::default(), Visibility::default(), basecamp::CampRoot, PeakPart));
+    commands.spawn((Transform::default(), Visibility::default(), basecamp::PathRoot, PeakPart));
 
     let mut ui_clear = ClearColorConfig::Default;
     for mut camera in &mut ui_camera {
         ui_clear = std::mem::replace(&mut camera.clear_color, ClearColorConfig::None);
     }
-    let look = Look {
-        ground,
-        rock,
-        snow,
-        trail,
-        hiker,
-        stone,
-        flag,
-        flare,
-        hiker_mesh: meshes.add(mesh::hiker()),
-        flare_mesh: meshes.add(mesh::flare()),
-        cairn_mesh: meshes.add(mesh::cairn()),
-        gate_mesh: meshes.add(mesh::gate(climb::GATE_SPAN)),
-        pole_mesh: meshes.add(mesh::pole()),
-        flag_mesh: meshes.add(mesh::flag()),
-    };
     commands.insert_resource(Scene3d { paints, look, ui_clear, dragged: false });
 }
 
@@ -503,24 +437,8 @@ mod tests {
             .add_observer(on_press)
             .add_observer(on_release)
             .add_observer(on_drag);
-        let (paints, [ground, rock, snow, trail, hiker, stone, flag, flare]) =
-            materials(&mut Assets::<StandardMaterial>::default());
-        let look = Look {
-            ground,
-            rock,
-            snow,
-            trail,
-            hiker,
-            stone,
-            flag,
-            flare,
-            hiker_mesh: Handle::default(),
-            flare_mesh: Handle::default(),
-            cairn_mesh: Handle::default(),
-            gate_mesh: Handle::default(),
-            pole_mesh: Handle::default(),
-            flag_mesh: Handle::default(),
-        };
+        let mut materials = Assets::<StandardMaterial>::default();
+        let (look, paints) = Look::new(&mut materials, &mut Assets::<Mesh>::default());
         app.insert_resource(Scene3d { paints, look, ui_clear: ClearColorConfig::Default, dragged: false });
         let task = fixture::task(json!({"id": "t3", "key": "TRAIL-3", "title": "climb", "status": "in_progress"}));
         app.world_mut().spawn(Mirrored(task));

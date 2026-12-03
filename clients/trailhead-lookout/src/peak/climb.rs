@@ -25,9 +25,9 @@ pub struct PeakOf(pub String);
 #[derive(Component)]
 pub struct MilestoneOf(pub &'static str);
 
-/// The milestone under the pointer: what it marks and where, for the labels to say.
+/// What is under the pointer that a label names (a milestone's stage, a tent's sandbox), and where it stands.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
-pub struct MilestoneHover(pub Option<(&'static str, Vec3)>);
+pub struct PointedAt(pub Option<(String, Vec3)>);
 
 /// How far the gate's posts stand apart, astride the trail.
 pub(super) const GATE_SPAN: f32 = 0.9;
@@ -121,18 +121,18 @@ pub(super) fn sync_peaks(
 fn hover_milestone(
     over: On<PointerOver>,
     milestones: Query<(&MilestoneOf, &GlobalTransform)>,
-    mut hover: ResMut<MilestoneHover>,
+    mut hover: ResMut<PointedAt>,
 ) {
     if let Ok((MilestoneOf(stage), at)) = milestones.get(over.event_target()) {
-        hover.set_if_neq(MilestoneHover(Some((stage, at.translation()))));
+        hover.set_if_neq(PointedAt(Some((stage.to_string(), at.translation()))));
     }
 }
 
-fn leave_milestone(out: On<PointerOut>, milestones: Query<&MilestoneOf>, mut hover: ResMut<MilestoneHover>) {
+fn leave_milestone(out: On<PointerOut>, milestones: Query<&MilestoneOf>, mut hover: ResMut<PointedAt>) {
     if let Ok(MilestoneOf(stage)) = milestones.get(out.event_target())
-        && hover.0.is_some_and(|(s, _)| s == *stage)
+        && hover.0.as_ref().is_some_and(|(s, _)| s == stage)
     {
-        hover.set_if_neq(MilestoneHover(None));
+        hover.set_if_neq(PointedAt(None));
     }
 }
 
