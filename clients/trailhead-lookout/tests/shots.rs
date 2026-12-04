@@ -368,6 +368,18 @@ fn shots() {
     shot.set_theme(ShotTheme::Dark);
     look_from(&mut shot, 3.6, 0.7, 0.8);
     save(&mut shot, "peak-above");
+    // As far back and as far toward the sun as the camera goes: still under the sky, the sun and stars beyond it.
+    look_from(&mut shot, FIRST.0, 0.12, 1.0);
+    {
+        let mut orbit = shot.world_mut().resource_mut::<Orbit>();
+        orbit.zoom(-100.0, 0.0);
+        orbit.pan_by(Vec2::new(0.0, 1e6), 0.0);
+    }
+    settle(&mut shot);
+    save(&mut shot, "peak-far");
+    shot.set_theme(ShotTheme::Light);
+    save(&mut shot, "peak-far");
+    shot.set_theme(ShotTheme::Dark);
     // Close on TRAIL's trail, its hikers lined up by phase under the cairns.
     let trail = shot.world().resource::<Shown>().range.peak("TRAIL").map(|p| p.spot.center).unwrap();
     look_at_peak(&mut shot, trail);

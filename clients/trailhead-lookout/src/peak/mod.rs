@@ -2,8 +2,9 @@
 //! shown, grown from a seed made from its key, each with a switchback trail wound up its face in the accent and
 //! milestones beside it where each phase of a run begins; a hiker on its project's trail for each live run, as high as
 //! its run's phase has got, labelled with its task; each peak labelled with its project. A filter over the map shows
-//! or hides projects. The camera turns slowly round the range while nobody touches it; a drag orbits and the wheel
-//! zooms. Clicking a hiker opens its task. The factory's queue waits in line at each trail's foot ([`queue`]), a
+//! or hides projects. The camera turns slowly round the range while nobody touches it; a drag orbits, a right or
+//! Shift drag moves it over the ground and the wheel zooms, none of them past the sky. Clicking a hiker opens its
+//! task. The factory's queue waits in line at each trail's foot ([`queue`]), a
 //! verdict on the ridge lands as a burst, and a merge raises its summit's flag and rides a gondola down to the resort
 //! ([`resort`]).
 //!
@@ -372,24 +373,30 @@ fn on_release(
     }
 }
 
-/// A drag on the scene orbits the camera; once it has gone [`DRAG_THRESHOLD`] it is no longer a click.
+/// A drag on the scene orbits the camera, and one with the right or middle button, or with Shift held, moves it
+/// over the ground; once it has gone [`DRAG_THRESHOLD`] it is no longer a click.
 fn on_drag(
     drag: On<PointerDrag>,
     panels: Query<(), With<MapPanel>>,
-    time: Res<Time>,
-    ui_scale: Res<UiScale>,
+    (time, ui_scale): (Res<Time>, Res<UiScale>),
+    keys: Option<Res<ButtonInput<KeyCode>>>,
     mut orbit: ResMut<Orbit>,
     scene: Option<ResMut<Scene3d>>,
 ) {
     let Some(mut scene) = scene else { return };
-    if drag.button != PointerButton::Primary || !on_panel(drag.event_target(), drag.entity, &panels) {
+    if !on_panel(drag.event_target(), drag.entity, &panels) {
         return;
     }
     let scale = ui_scale.0.max(f32::EPSILON);
     if drag.distance.length() / scale >= DRAG_THRESHOLD {
         scene.dragged = true;
     }
-    orbit.drag(drag.delta / scale, time.elapsed_secs());
+    let shift = keys.is_some_and(|k| k.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]));
+    if drag.button != PointerButton::Primary || shift {
+        orbit.pan_by(drag.delta / scale, time.elapsed_secs());
+    } else {
+        orbit.drag(drag.delta / scale, time.elapsed_secs());
+    }
 }
 
 /// The wheel on the scene zooms.
@@ -484,13 +491,11 @@ mod tests {
         }
 
         fn drag(&mut self, on: Entity, distance: Vec2) {
-            let drag = PointerDrag {
-                entity: on,
-                pointer: pointer(),
-                button: PointerButton::Primary,
-                distance,
-                delta: distance,
-            };
+            self.drag_with(PointerButton::Primary, on, distance);
+        }
+
+        fn drag_with(&mut self, button: PointerButton, on: Entity, distance: Vec2) {
+            let drag = PointerDrag { entity: on, pointer: pointer(), button, distance, delta: distance };
             self.app.world_mut().trigger(drag);
         }
     }
@@ -514,6 +519,18 @@ mod tests {
         assert_eq!(scene.click(), None, "the release that ends a drag opens no task");
         scene.press();
         assert!(scene.click().is_some(), "the next press is a click again");
+    }
+
+    #[test]
+    fn a_right_or_middle_drag_moves_the_camera_over_the_ground_and_turns_nothing() {
+        for button in [PointerButton::Secondary, PointerButton::Middle] {
+            let mut scene = scene();
+            let before = *scene.app.world().resource::<Orbit>();
+            scene.drag_with(button, scene.panel, Vec2::new(60.0, 20.0));
+            let after = *scene.app.world().resource::<Orbit>();
+            assert_ne!(after.pan, before.pan, "{button:?} moved what the camera looks at");
+            assert_eq!((after.yaw, after.pitch, after.distance), (before.yaw, before.pitch, before.distance));
+        }
     }
 
     #[test]
