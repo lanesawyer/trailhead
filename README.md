@@ -1,46 +1,108 @@
 # Trailhead
 
-A software factory built on a task engine that humans and agents share.
+A task engine that people and agents share, and a software factory built on it: write a task, and an agent in a sandbox turns it into a reviewed pull request.
 
-- **The task engine** owns the task data and the rules around it: projects, claims with leases, a ready queue, typed comments for handoffs, questions and review verdicts, and an event log where every write can be undone. It's headless: REST under `/v1` for apps people build, MCP at `/mcp` for agents without a shell, and the `trailhead` CLI.
-- **The factory** turns a task with an approved spec into an agent run in a locked-down sandbox, then a pull request, an agent review and a human merge. Claims, questions, handoffs and spend are recorded on the task. Today it runs Claude Code in [Fly Sprites](https://sprites.dev) against GitHub.
+![Lookout, the factory's view in the Trailhead window](docs/img/lookout.png)
 
-Agents can learn the API from `GET /llms.txt` on any server, and the workflow from the portable skill in [skills/trailhead/SKILL.md](skills/trailhead/SKILL.md).
+Trailhead is three things in one Rust workspace:
 
-**Status:** the task engine (phases 1 to 3) is in daily use, and Trailhead's own work is tracked in it. The factory MVP was finished on 2026-10-28: real tasks go from a spec to a merged PR. Phase 5, making the factory run unattended, is under way, and so are the factory's native app, Lookout (phase 6), and the shell of apps it sits in (phase 7). See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap, and [docs/factory/](docs/factory/README.md) for the factory's design.
+- **The task engine.** Projects, tasks, claims with leases so two agents never take the same task, a ready queue, typed comments for handoffs and questions, and an event log where every write can be undone. It is headless: the `trailhead` CLI, MCP at `/mcp` for agents, and REST under `/v1`. One server, one SQLite file.
+- **The factory.** It takes a task with a spec, runs Claude Code on it in a locked-down sandbox (Docker or [Fly Sprites](https://sprites.dev)), opens a pull request on GitHub, has a second agent review it, and leaves the merge to you unless you've said a change of that risk may merge itself. Questions, handoffs and spend are recorded on the task.
+- **The window.** A desktop app that holds Lookout, the factory's live view, and apps of your own that the factory builds when you ask for one.
+
+## Status
+
+Trailhead is built by one person for his own use, and it is used every day: its own work is tracked in it, over 1,300 finished tasks so far, and its factory has written much of it.
+
+- The task engine is stable and is the part to try first.
+- The factory works, and setting it up on a repo of your own is still done by hand. Making that one command is the current work ([docs/factory/for-users.md](docs/factory/for-users.md)).
+- The window is young.
+- Linux only. One local server: no hosted service, no replicas.
 
 ## Install
 
+You need Linux and a [Rust toolchain](https://rustup.rs).
+
 ```sh
-cargo install trailhead --locked
+cargo install --git https://github.com/lanesawyer/trailhead trailhead --locked
 ```
 
-Or skip the build with [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) (`cargo binstall trailhead`), or download a Linux binary (x86_64 or arm64) from the [releases page](https://github.com/lanesawyer/trailhead/releases). Trailhead runs on Linux.
+Install from git for now. The `trailhead` on crates.io and the releases page is 0.1.0, from before the factory and the window, and the next release waits on the factory's packaging.
 
-This installs the task engine. The CLI starts a local server in the background on first use.
+## Try the task engine
+
+There is no server to start. The first command starts one in the background.
 
 ```sh
 trailhead project add DEMO "Demo"
 trailhead add "Write the README" -p DEMO -P 2
-trailhead ready -p DEMO
+trailhead ready -p DEMO          # what can be worked on next
+trailhead claim DEMO-1           # take it; prints the last handoff
+trailhead done DEMO-1 -m "handoff: what changed, anything surprising"
+trailhead undo                   # every write can be undone
 ```
 
-Agents act as themselves, never as you: `trailhead agent add claude` creates an agent and saves its token, and `trailhead --as claude ...` (or `agent = "claude"` in a `.trailhead.toml`) acts as it. For agents that speak MCP, `trailhead --as claude mcp` is a stdio bridge to the server.
+## Give it to your agents
+
+Agents act as themselves, never as you, so every change traces to who made it.
+
+```sh
+trailhead agent add claude              # creates the agent and saves its token
+trailhead --as claude ready -p DEMO
+```
+
+For Claude Code, or any tool that speaks MCP, put this in the repo's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "trailhead": { "command": "trailhead", "args": ["--as", "claude", "mcp"] }
+  }
+}
+```
+
+An `agent = "claude"` line in a `.trailhead.toml` at the repo root makes plain `trailhead` commands act as that agent there. Agents learn the workflow from the portable skill in [skills/trailhead/SKILL.md](skills/trailhead/SKILL.md), and the API from `GET /llms.txt` on any server. [Getting started](docs/getting-started.md) and [Concepts](docs/concepts.md) have the rest.
 
 ## The factory
 
-The factory isn't packaged yet. It runs from this repo with its dev setup: a Sprites token and a Claude token (from the environment, [fnox](https://github.com/jdx/fnox) if installed, or `trailhead factory login`), a `factory` agent, and the repo's settings in `.trailhead.toml`. Then:
+The server runs the factory itself once your user config (`~/.config/trailhead/config.toml`) lists a repo:
 
-```sh
-mise run factory                                               # build and run the control plane
-trailhead --as-me add "..." -p TRAIL --parent TRAIL-102 -d "spec"   # hand it a task
+```toml
+[factory]
+repos = ["~/code/widget"]
 ```
 
-It takes ready subtasks of the queue task, runs each in a pooled Sprite, opens a PR with an agent review, and leaves the merge to you. It pauses new runs when a Claude subscription's usage window is nearly full. [docs/factory/operating.md](docs/factory/operating.md) covers setup, watching runs and what to do with each outcome. Installing and setting it up without this repo (`trailhead factory init`) is TRAIL-114.
+Each repo says how it is built and checked in the `[factory]` table of its own `.trailhead.toml`: the queue task, the tools and checks, what the sandbox may reach, the worker and reviewer profiles and their budgets. Handing it work is putting a task with a spec under the queue task and grading it:
+
+```sh
+trailhead --as-me add "Retry the upload on a 503" -p WID --parent WID-1 --grade 2 -d "the spec"
+trailhead factory status              # sandboxes, runs in flight, spend, PRs
+trailhead factory logs WID-2 --follow
+```
+
+The grade, 1 to 4, says how far the damage reaches if the change is wrong. In a repo that turns merging on, grades 1 and 2 merge themselves once the checks, CI and the agent review pass, and the higher grades wait for you ([review, grades and the merger](docs/factory/review.md)).
+
+What it needs today, all set up by hand:
+
+- A build with the sandbox you use, and the daemon it puts in each one: `cargo install --git https://github.com/lanesawyer/trailhead trailhead --locked --features docker`, then the same for `trailhead-daemon`.
+- A Claude subscription token and a GitHub token, saved with `trailhead factory login claude` and `login github`.
+- For Docker, the sandbox image, built from a checkout of this repo (`mise run docker-image`). For Sprites, a Sprites token and a GitHub connection made in its dashboard.
+- A `.trailhead.toml` written by hand. This repo's [own file](.trailhead.toml) is the only full example.
+
+[Operating the factory](docs/factory/operating.md) covers every setting, watching runs and what to do with each outcome. It is written for this repo. [The factory for users](docs/factory/for-users.md) lists what stands between this and `trailhead factory init` on a repo of yours.
+
+## The window
+
+```sh
+trailhead app            # open the window on the newest build
+trailhead app install    # add it to the desktop's launcher
+```
+
+The window you run is built by the server from an apps repo of your own, named under `[shell] repo` in the user config, so that the factory can add apps to it: the Ask button turns a request into a project and its first task, the factory builds the app, and the window offers to restart onto it. Without an apps repo, `mise run shell-install-standalone` in a checkout of this repo installs the window with Lookout alone. [Getting started](docs/getting-started.md#the-window) has the setup, and [Trailhead as a shell of apps](docs/app-platform.md) the design.
 
 ## Other machines
 
-Trailhead runs as one server, and agents on other machines reach it through a tunnel to its loopback port (iroh's [dumbpipe](https://www.dumbpipe.dev), Tailscale, `ssh -L`) rather than by exposing it publicly. Give each machine's agent its own token:
+Trailhead runs as one server, and other machines reach it through a tunnel to its loopback port (iroh's [dumbpipe](https://www.dumbpipe.dev), Tailscale, `ssh -L`), never by exposing it publicly. Give each machine's agent its own token:
 
 ```sh
 # on the server's machine
@@ -50,35 +112,20 @@ trailhead --url http://127.0.0.1:7242 login     # paste the token
 trailhead --as laptop ready
 ```
 
-To use the other machine as yourself, mint the token with `trailhead token add laptop` instead and drop `--as`. `login` makes that server the machine's default (in `config.toml` in the config directory); `--url` and `TRAILHEAD_URL` still override it. If the tunnel drops, the CLI says so instead of starting an empty server of its own.
+To use the other machine as yourself, mint the token with `trailhead token add laptop` and drop `--as`. `login` makes that server the machine's default.
 
-## Integrations
+## Docs
 
-- [OpenClaw](docs/integrations/openclaw.md): mount Trailhead's MCP server and agent skill.
+The [docs site](https://lanesawyer.github.io/trailhead/) is the `docs/` folder as a book.
 
-## Development
+- [Getting started](docs/getting-started.md) and [Concepts](docs/concepts.md): the task engine.
+- [Factory overview](docs/factory/overview.md), [the life of a task](docs/factory/lifecycle.md), [operating it](docs/factory/operating.md), and [review, grades and the merger](docs/factory/review.md).
+- [Writing a connector](docs/connectors.md) and [OpenClaw](docs/integrations/openclaw.md).
+- [The plan](docs/PLAN.md): architecture, data model and the order of work.
 
-```sh
-cargo test
-cargo clippy --all-targets
-cargo fmt --all
-```
+## Contributing
 
-`cargo test` covers the engine and the whole factory lifecycle on in-memory fakes. Tests that touch real services are `#[ignore]`d and run as mise tasks (`mise run test-live-sprites`, `mise run test-live-daemon`), with secrets from Bitwarden through fnox. Work on Trailhead is tracked in Trailhead, in the `TRAIL` project; [AGENTS.md](AGENTS.md) has the conventions for agents working here.
-
-CI (`.github/workflows/ci.yml`) runs `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` on every pull request and push to `main`, and checks that the published crates package (`cargo package -p trailhead-model -p trailhead-core -p trailhead-client -p trailhead-log`). The factory's crates aren't published yet.
-
-The docs in `docs/` are also a book, built with mdBook and published to the [docs site](https://lanesawyer.github.io/trailhead/) by `.github/workflows/docs.yml`, which builds them on pull requests that touch them and deploys from `main`. `mise run docs` builds them locally and `mise run docs-serve` previews them (a plain `mdbook serve` fails or draws no diagrams on a fresh clone, because the git-ignored `mermaid.min.js` is unpacked by the docs tasks). A new page has to be listed in `docs/SUMMARY.md`; the build fails on a listed page that doesn't exist.
-
-## Releasing
-
-Releases are cut from GitHub Actions; there's nothing to do locally.
-
-1. Run the **Release** workflow on `main` (Actions → Release → Run workflow). Leave the version empty to take the next version [git-cliff](https://git-cliff.org) calculates from the conventional commits since the last tag (`feat` and breaking changes bump the minor version while we're pre-1.0, everything else the patch), or enter one to override it.
-2. It sets every crate to that version, regenerates [CHANGELOG.md](CHANGELOG.md) from `cliff.toml`, commits `chore(release): vX.Y.Z` to `main`, and pushes the tag.
-3. It then builds `trailhead` Linux binaries (x86_64 and arm64) and a static `trailhead-daemon` (`trailhead-daemon-vX.Y.Z-x86_64-unknown-linux-musl`, with a `.sha256` beside it, which the factory's control plane downloads and verifies), publishes `trailhead-model`, `trailhead-core`, `trailhead-client`, `trailhead-log`, `trailhead-server` and `trailhead` to crates.io, and creates a GitHub release with that version's changelog and the binaries.
-
-Publishing needs a crates.io API token in the `CARGO_REGISTRY_TOKEN` repository secret, and the Release workflow needs to be able to push to `main`.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the checks, CI and how releases are cut. [AGENTS.md](AGENTS.md) has the conventions for agents working here.
 
 ## License
 
