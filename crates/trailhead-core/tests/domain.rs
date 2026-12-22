@@ -477,6 +477,68 @@ async fn undo_refuses_to_restore_a_parent_cycle() {
 }
 
 #[tokio::test]
+async fn undo_refuses_to_restore_a_dependency_cycle() {
+    let env = Env::new().await;
+    let a = env.task("a").await;
+    let b = env.task("b").await;
+    env.store.add_dependency(&env.human, &a.key, &b.key).await.unwrap();
+    let agent = env.agent("a").await;
+    let unlink = agent.next_batch();
+    env.store.remove_dependency(&unlink, &a.key, &b.key).await.unwrap();
+    env.store.add_dependency(&env.human, &b.key, &a.key).await.unwrap();
+    // Undoing the removal would leave each task waiting on the other.
+    let err = env.store.undo_batch(&env.human, unlink.batch_id).await.unwrap_err();
+    assert!(matches!(err, Error::DependencyCycle), "{err:?}");
+    let report = env.store.revert_actor(&env.human, agent.actor_id(), jiff::Timestamp::UNIX_EPOCH).await.unwrap();
+    assert_eq!((report.reverted.len(), report.skipped.len()), (0, 1), "{report:?}");
+    assert!(report.skipped[0].reason.contains("cycle"), "{}", report.skipped[0].reason);
+    assert!(env.store.blockers(&env.human, &b.key).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_agent_cannot_undo_someone_elses_comment() {
+    let env = Env::new().await;
+    let t = env.task("reviewed").await;
+    let (a, b) = (env.agent("a").await, env.agent("b").await);
+    let review = env.human.next_batch();
+    let asks = NewComment::review(Verdict::RequestChanges, "Add a test.");
+    env.store.add_comment(&review, &t.key, asks).await.unwrap();
+    let note = b.next_batch();
+    env.store.add_comment(&note, &t.key, NewComment::new(CommentKind::Note, "mine")).await.unwrap();
+    for theirs in [&review, &note] {
+        let err = env.store.undo_batch(&a.next_batch(), theirs.batch_id).await.unwrap_err();
+        assert!(matches!(err, Error::Forbidden(_)), "{err:?}");
+    }
+    // Its own it may take back, and a person anyone's.
+    env.store.undo_batch(&b.next_batch(), note.batch_id).await.unwrap();
+    env.store.undo_batch(&env.human.next_batch(), review.batch_id).await.unwrap();
+    assert!(env.store.list_comments(&env.human, &t.key).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn undoing_a_project_is_for_whoever_made_it_and_only_while_it_is_empty() {
+    let env = Env::new().await;
+    let (a, b) = (env.agent("a").await, env.agent("b").await);
+    let made = a.next_batch();
+    let new = NewProject { key: "OOPS".into(), name: "Oops".into(), ..Default::default() };
+    env.store.create_project(&made, new).await.unwrap();
+    let err = env.store.undo_batch(&b.next_batch(), made.batch_id).await.unwrap_err();
+    assert!(matches!(err, Error::Forbidden(_)), "{err:?}");
+
+    let add = env.human.next_batch();
+    let task = NewTask { project: "OOPS".into(), title: "work".into(), ..Default::default() };
+    env.store.create_task(&add, task).await.unwrap();
+    for who in [&a, &env.human] {
+        let err = env.store.undo_batch(&who.next_batch(), made.batch_id).await.unwrap_err();
+        assert!(matches!(&err, Error::Invalid(m) if m.contains("archive")), "{err:?}");
+    }
+
+    env.store.undo_batch(&env.human.next_batch(), add.batch_id).await.unwrap();
+    env.store.undo_batch(&a.next_batch(), made.batch_id).await.unwrap();
+    assert!(matches!(env.store.get_project(&env.human, "OOPS").await, Err(Error::NotFound(_))));
+}
+
+#[tokio::test]
 async fn moving_under_an_existing_parent_cycle_is_rejected_without_hanging() {
     let env = Env::new().await;
     let a = env.task("a").await;

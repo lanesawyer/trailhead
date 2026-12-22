@@ -71,7 +71,7 @@ pub(crate) async fn load_dependency(conn: &Connection, blocker: Uuid, blocked: U
     }
 }
 
-async fn would_cycle(conn: &Connection, blocker: Uuid, blocked: Uuid) -> Result<bool> {
+pub(crate) async fn would_cycle(conn: &Connection, blocker: Uuid, blocked: Uuid) -> Result<bool> {
     let mut rows = conn
         .query(
             "WITH RECURSIVE up(id) AS (

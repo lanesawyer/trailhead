@@ -8,7 +8,7 @@ use crate::attachments::{check_remove_access, check_restore_room, load_attachmen
 use crate::claims::{any_claim, claim_held, put_claim};
 use crate::comments::{load_comment, save_comment};
 use crate::db::collect;
-use crate::deps::{insert_dependency, load_dependency, remove_dependency_row};
+use crate::deps::{insert_dependency, load_dependency, remove_dependency_row, would_cycle};
 use crate::error::{Error, Result};
 use crate::events::{EVENT_COLS, UNDO_WINDOW, event_from_row, scope_sql};
 use crate::identity::is_descendant;
@@ -24,8 +24,8 @@ use trailhead_model::{
 enum Restored {
     /// Restored (the new event id), or already in that state (`None`).
     Done(Option<i64>),
-    /// Left alone because restoring it would put a task under itself; nothing was written.
-    Cycle(String),
+    /// Left alone because the state it would leave can't stand, a cycle of tasks say; nothing was written.
+    Refused(Error),
 }
 
 fn parse_uuid(s: &str) -> Result<Uuid> {
@@ -40,6 +40,32 @@ fn same_task(a: &Task, b: &Task) -> bool {
 fn same_project(a: &Project, b: &Project) -> bool {
     Project { version: 0, updated_at: a.created_at, ..a.clone() }
         == Project { version: 0, updated_at: b.created_at, ..b.clone() }
+}
+
+/// Whether `who` is the agent `me` or an agent under it.
+async fn is_or_leads(tx: &Tx, me: Uuid, who: Uuid) -> Result<bool> {
+    Ok(who == me || is_descendant(&tx.conn, me, who).await?)
+}
+
+/// Undo is the only way a project is deleted or brought back. A person may do it to any; an agent only to one that it
+/// or an agent under it created.
+async fn check_made_project(tx: &Tx, p: &Project) -> Result<()> {
+    let Some(me) = tx.ctx.agent_id else { return Ok(()) };
+    let created = query_events(
+        tx,
+        "workspace_id = ?1 AND entity = 'project' AND entity_id = ?2 AND kind = 'project.created'",
+        vec![tx.ws().into(), p.id.to_string().into()],
+    )
+    .await?;
+    match created.first() {
+        Some(e) if is_or_leads(tx, me, e.actor_id).await? => Ok(()),
+        _ => Err(Error::Forbidden("an agent can undo only the projects it or its sub-agents created".into())),
+    }
+}
+
+async fn has_live_tasks(tx: &Tx, p: &Project) -> Result<bool> {
+    let sql = "SELECT 1 FROM tasks WHERE project_id = ?1 AND deleted_at IS NULL LIMIT 1";
+    Ok(tx.conn.query(sql, [p.id.to_string()]).await?.next().await?.is_some())
 }
 
 /// Puts one entity back to `target` (`None` meaning it didn't exist) and logs the
@@ -62,7 +88,7 @@ async fn restore(tx: &Tx, entity: Entity, entity_id: &str, target: Option<Value>
             {
                 let parent = load_task(&tx.conn, ws, &pid.to_string(), true).await?;
                 match check_no_parent_cycle(&tx.conn, ws, &want, &parent).await {
-                    Err(Error::Invalid(reason)) => return Ok(Restored::Cycle(reason)),
+                    Err(e @ Error::Invalid(_)) => return Ok(Restored::Refused(e)),
                     other => other?,
                 }
             }
@@ -84,6 +110,15 @@ async fn restore(tx: &Tx, entity: Entity, entity_id: &str, target: Option<Value>
                 return Ok(Restored::Done(None));
             }
             check_review_settings(&tx.ctx, &cur, &want)?;
+            if want.deleted_at.is_some() != cur.deleted_at.is_some() {
+                check_made_project(tx, &cur).await?;
+            }
+            if want.deleted_at.is_some() && cur.deleted_at.is_none() && has_live_tasks(tx, &cur).await? {
+                return Ok(Restored::Refused(Error::Invalid(format!(
+                    "project {} has tasks now, which would go with it; archive it instead",
+                    cur.key
+                ))));
+            }
             let saved = save_project(tx, &cur, want).await?;
             (None, Some(serde_json::to_value(&cur)?), Some(serde_json::to_value(&saved)?))
         }
@@ -95,6 +130,12 @@ async fn restore(tx: &Tx, entity: Entity, entity_id: &str, target: Option<Value>
             };
             if cur == want {
                 return Ok(Restored::Done(None));
+            }
+            if want.deleted_at.is_some() != cur.deleted_at.is_some()
+                && let Some(me) = tx.ctx.agent_id
+                && !is_or_leads(tx, me, cur.author_id).await?
+            {
+                return Err(Error::Forbidden("an agent can undo only the comments it or its sub-agents wrote".into()));
             }
             let saved = save_comment(tx, &want).await?;
             (Some(cur.task_id), Some(serde_json::to_value(&cur)?), Some(serde_json::to_value(&saved)?))
@@ -125,6 +166,9 @@ async fn restore(tx: &Tx, entity: Entity, entity_id: &str, target: Option<Value>
             match (&cur, &want) {
                 (Some(_), None) => remove_dependency_row(tx, cur.as_ref().unwrap()).await?,
                 (None, Some(d)) => {
+                    if would_cycle(&tx.conn, blocker, blocked).await? {
+                        return Ok(Restored::Refused(Error::DependencyCycle));
+                    }
                     insert_dependency(tx, d).await?;
                 }
                 _ => return Ok(Restored::Done(None)),
@@ -143,8 +187,7 @@ async fn restore(tx: &Tx, entity: Entity, entity_id: &str, target: Option<Value>
             // As `release` has it: an agent takes a live claim only from itself or an agent under it.
             if let (Some(c), Some(me)) = (&cur, tx.ctx.agent_id)
                 && c.is_live(tx.now)
-                && c.holder_id != me
-                && !is_descendant(&tx.conn, me, c.holder_id).await?
+                && !is_or_leads(tx, me, c.holder_id).await?
             {
                 return Err(claim_held(&tx.conn, c).await);
             }
@@ -175,8 +218,8 @@ async fn restore(tx: &Tx, entity: Entity, entity_id: &str, target: Option<Value>
 
 /// Reverts every entity touched by `events` to its state before the earliest of
 /// them. An entity that someone else changed afterwards is a conflict: `strict`
-/// fails the whole undo, otherwise it's skipped and reported. A task restore that would form a parent cycle
-/// is skipped the same way (and fails the undo in `strict`). Reminders changed
+/// fails the whole undo, otherwise it's skipped and reported. A restore that would form a cycle of parents or
+/// dependencies, or delete a project that has tasks, is skipped the same way (and fails the undo in `strict`). Reminders changed
 /// nothing, so they are neither reverted nor count as conflicts. Creating an agent isn't undone either (revoke it).
 async fn apply(tx: &Tx, events: Vec<Event>, strict: bool) -> Result<UndoReport> {
     let events: Vec<Event> = events
@@ -229,14 +272,14 @@ async fn apply(tx: &Tx, events: Vec<Event>, strict: bool) -> Result<UndoReport> 
         }
         let event_id = match restore(tx, first.entity, &first.entity_id, first.before.clone(), first.id).await? {
             Restored::Done(event_id) => event_id,
-            Restored::Cycle(reason) if strict => return Err(Error::Invalid(reason)),
-            Restored::Cycle(reason) => {
+            Restored::Refused(e) if strict => return Err(e),
+            Restored::Refused(e) => {
                 report.skipped.push(Skipped {
                     entity: first.entity,
                     entity_id: first.entity_id.clone(),
                     task_id: first.task_id,
                     later_event: None,
-                    reason,
+                    reason: e.to_string(),
                 });
                 continue;
             }
