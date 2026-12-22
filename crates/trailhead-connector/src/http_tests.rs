@@ -65,6 +65,22 @@ async fn refuses_undeclared_hosts_and_plain_http() {
 }
 
 #[tokio::test]
+async fn an_error_shows_no_query_or_login() {
+    let base = serve(Router::new().route("/no", get(|| async { (StatusCode::FORBIDDEN, "no") }))).await;
+    let http = client();
+    let keyed = |url: String| http.get(&url).query("api_key", "hush").send();
+    let refused = keyed(format!("{base}/no")).await.unwrap().error_for_status().unwrap_err();
+    assert_eq!(refused.to_string(), format!("{base}/no answered 403: no"));
+    let decoded = keyed(format!("{base}/no")).await.unwrap().json::<u8>().unwrap_err();
+    let unreachable = keyed("http://127.0.0.1:1/x".into()).await.unwrap_err();
+    let undeclared = keyed("https://me:hush@evil.example.com/x".into()).await.unwrap_err();
+    let unparsed = http.get("nope?api_key=hush").send().await.unwrap_err();
+    for e in [decoded, unreachable, undeclared, unparsed] {
+        assert!(!e.to_string().contains("hush"), "{e}");
+    }
+}
+
+#[tokio::test]
 async fn does_not_follow_a_redirect_to_an_undeclared_host() {
     let base = serve(
         Router::new()

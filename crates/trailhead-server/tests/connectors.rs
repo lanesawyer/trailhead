@@ -368,6 +368,34 @@ async fn a_run_gets_its_settings_secrets_state_and_token_and_nothing_else_of_the
 }
 
 #[tokio::test]
+async fn a_run_ends_with_its_program_whatever_it_leaves_running_and_its_secrets_are_blanked() {
+    let rig = Rig::new(None).await;
+    let left = rig.dir.path().join("left");
+    let body = format!(
+        "sleep 60 & echo $! > {0}\nsetsid sleep 3 &\n\
+         echo \"refused $TRAILHEAD_CONNECTOR_SECRET_TOKEN and $TRAILHEAD_TOKEN\" >&2\nexit 1",
+        left.display()
+    );
+    rig.state.connectors.insert(Manifest::parse(HELLO).unwrap(), Some(script(rig.dir.path(), "leaves", &body)));
+    rig.ready().await;
+    let run = rig.run_now().await;
+    assert_eq!(run["error"], "refused [secret] and [secret]");
+    assert!(run["duration_ms"].as_u64().unwrap() < 2900, "{run}");
+    let pid: i32 = std::fs::read_to_string(left).unwrap().trim().parse().unwrap();
+    let gone = || {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+        !stat.is_ok_and(|s| !s.contains(") Z "))
+    };
+    for _ in 0..100 {
+        if gone() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(gone(), "what it left in its group is stopped");
+}
+
+#[tokio::test]
 async fn runs_are_scheduled_every_every_and_never_overlap() {
     let rig = Rig::new(None).await;
     let ctl = rig.ctl();

@@ -124,6 +124,16 @@ impl Store {
         .await
     }
 
+    /// Forgets the keys past their day, and the responses stored under them; [`Store::idempotency_begin`] does too, but
+    /// only when another keyed request comes.
+    pub async fn prune_idempotency_keys(&self) -> Result<u64> {
+        let cutoff = fmt_ts(self.now() - KEY_TTL);
+        self.maintain(async |conn| {
+            Ok(conn.execute("DELETE FROM idempotency_keys WHERE created_at < ?1", [cutoff.clone()]).await?)
+        })
+        .await
+    }
+
     /// Frees a reserved key whose request failed, so the caller can retry with it.
     pub async fn idempotency_abandon(&self, ctx: &Ctx, key: &str) -> Result<()> {
         self.write_quiet(ctx, async |tx| {

@@ -125,7 +125,7 @@ Task and project reads return `ETag: "<version>"`; `version` increments on every
 
 ## Idempotency
 
-Any `/v1` write may send `Idempotency-Key` (1-255 characters). A retry with the same key and same request (method, path and query, body) replays the stored 2xx response with `idempotent-replayed: true` instead of running again. The same key on a different request is `422 idempotency_key_reused`; a retry while the first is still running is `409 idempotency_key_in_flight`. Failed requests aren't stored, so retry them with the same key. Keys belong to the token and last 24 hours.
+Any `/v1` write may send `Idempotency-Key` (1-255 characters). A retry with the same key and same request (method, path and query, body) replays the stored 2xx response with `idempotent-replayed: true` instead of running again. The same key on a different request is `422 idempotency_key_reused`; a retry while the first is still running is `409 idempotency_key_in_flight`. Failed requests aren't stored, so retry them with the same key. A response with a secret in it (a new agent, token or webhook) isn't either: its retry is `409 already_exists`. Keys belong to the token and last 24 hours.
 
 ## Undo
 

@@ -12,7 +12,7 @@ use crate::auth::Auth;
 use crate::error::{ApiError, ApiResult, Json, Path};
 use crate::openapi::ErrorBody;
 
-use super::{S, created, nullable};
+use super::{S, created_secret, nullable};
 
 #[utoipa::path(
     get, path = "/v1/agents", tag = "agents",
@@ -73,7 +73,7 @@ pub(crate) struct CreateAgent {
 )]
 pub(crate) async fn create_agent(State(s): S, Auth(ctx): Auth, Json(b): Json<CreateAgent>) -> ApiResult<Response> {
     let (agent, token, secret) = s.store.create_agent_with_token(&ctx, &b.name, b.limits.into()).await?;
-    Ok(created(CreatedAgent { agent, token, secret }))
+    Ok(created_secret("agent", CreatedAgent { agent, token, secret }))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -107,7 +107,7 @@ pub(crate) async fn create_token(State(s): S, Auth(ctx): Auth, Json(b): Json<Cre
         }
     };
     let (token, secret) = s.store.create_token_with(&ctx, principal, &b.name, b.limits.into()).await?;
-    Ok(created(CreatedToken { token, secret }))
+    Ok(created_secret("token", CreatedToken { token, secret }))
 }
 
 #[utoipa::path(

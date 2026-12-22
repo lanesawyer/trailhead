@@ -17,11 +17,11 @@ pub(crate) mod webhooks;
 
 use std::sync::Arc;
 
-use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
+use axum::{Extension, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::IntoParams;
@@ -29,6 +29,7 @@ use utoipa::IntoParams;
 use crate::AppState;
 use crate::auth::Auth;
 use crate::error::{ApiResult, Json, Query, invalid};
+use crate::idempotency::ShownOnce;
 use crate::openapi::Health;
 use crate::params::split_list;
 use trailhead_core::Me;
@@ -157,6 +158,11 @@ fn with_etag(version: i64, body: impl Serialize) -> Response {
 
 fn created(body: impl Serialize) -> Response {
     (StatusCode::CREATED, Json(body)).into_response()
+}
+
+/// [`created`], for a body with a secret in it, which a retry isn't shown again.
+fn created_secret(what: &'static str, body: impl Serialize) -> Response {
+    (Extension(ShownOnce(what)), created(body)).into_response()
 }
 
 #[utoipa::path(

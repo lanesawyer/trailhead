@@ -38,6 +38,21 @@ pub enum HttpError {
     Record(String),
 }
 
+/// A URL as an error shows it: without its query, fragment and login, where credentials go.
+fn shown(url: &Url) -> String {
+    let mut url = url.clone();
+    url.set_query(None);
+    url.set_fragment(None);
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.to_string()
+}
+
+/// [`shown`], of what may not be a URL.
+fn shown_str(url: &str) -> String {
+    Url::parse(url).map_or_else(|_| url.split(['?', '#']).next().unwrap_or_default().to_string(), |u| shown(&u))
+}
+
 /// How hard to try again on a 429, a 5xx or a failed connection: a few tries, a doubling wait, never longer than `cap`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryPolicy {
@@ -105,7 +120,7 @@ impl Response {
 
     pub fn json<T: DeserializeOwned>(&self) -> Result<T, HttpError> {
         serde_json::from_slice(&self.body)
-            .map_err(|e| HttpError::Decode { url: self.url.clone(), message: e.to_string() })
+            .map_err(|e| HttpError::Decode { url: shown_str(&self.url), message: e.to_string() })
     }
 
     /// An error for a 4xx or 5xx, carrying the start of the body; a 2xx or a 304 passes through.
@@ -114,7 +129,7 @@ impl Response {
             return Ok(self);
         }
         let body: String = self.text().chars().take(300).collect();
-        Err(HttpError::Status { url: self.url, status: self.status, body })
+        Err(HttpError::Status { url: shown_str(&self.url), status: self.status, body })
     }
 
     fn retry_after(&self) -> Option<Duration> {
@@ -204,7 +219,7 @@ impl Http {
             if scheme_ok && host_allowed(&policy_hosts, url) {
                 attempt.follow()
             } else {
-                let msg = format!("redirect to {url} refused: not https or not a declared host");
+                let msg = format!("redirect to {} refused: not https or not a declared host", shown(url));
                 attempt.error(msg)
             }
         });
@@ -301,11 +316,11 @@ impl Http {
     fn check(&self, url: &Url) -> Result<(), HttpError> {
         let scheme_ok = url.scheme() == "https" || (self.allow_plain_http && url.scheme() == "http");
         if !scheme_ok {
-            return Err(HttpError::NotHttps(url.to_string()));
+            return Err(HttpError::NotHttps(shown(url)));
         }
         if !host_allowed(&self.hosts, url) {
             let host = url.host_str().unwrap_or("").to_string();
-            return Err(HttpError::HostNotAllowed { host, url: url.to_string() });
+            return Err(HttpError::HostNotAllowed { host, url: shown(url) });
         }
         Ok(())
     }
@@ -324,7 +339,7 @@ impl Http {
                 }
                 let transport = |e: reqwest::Error| HttpError::Transport {
                     method: request.method.to_string(),
-                    url: url.to_string(),
+                    url: shown(url),
                     message: e.without_url().to_string(),
                 };
                 let answer = call.send().await.map_err(transport)?;
@@ -410,7 +425,7 @@ impl Request {
     /// Sends it, retrying a 429, a 5xx or a failed connection under the client's [`RetryPolicy`]. A status that
     /// still isn't a success after the last try comes back as a response; call [`Response::error_for_status`].
     pub async fn send(self) -> Result<Response, HttpError> {
-        let mut url = Url::parse(&self.url).map_err(|_| HttpError::InvalidUrl(self.url.clone()))?;
+        let mut url = Url::parse(&self.url).map_err(|_| HttpError::InvalidUrl(shown_str(&self.url)))?;
         if !self.query.is_empty() {
             url.query_pairs_mut().extend_pairs(&self.query);
         }

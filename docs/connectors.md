@@ -123,5 +123,7 @@ Each run is a process of its own, acting as the agent `connector/<id>` with a to
 connector's feeds and do nothing else. It gets `TRAILHEAD_URL`, `TRAILHEAD_TOKEN`, `TRAILHEAD_CONNECTOR_SETTINGS`
 (JSON), `TRAILHEAD_CONNECTOR_STATE` (its state file, `connectors/<id>/state.json` in the server's data directory),
 one `TRAILHEAD_CONNECTOR_SECRET_<NAME>` per secret and `PATH`, and nothing else of the server's environment. One run
-of a connector at a time; it is stopped at its `timeout`, and when the server stops. After three failed runs in a row
+of a connector at a time; it is stopped at its `timeout`, and when the server stops,
+and anything it left running goes with it. Its secrets and token are blanked in what it wrote to stderr, and the kit's
+HTTP errors leave out a URL's query. After three failed runs in a row
 the server raises a notification (`connector.failing`), and none again until a run succeeds, which resolves it.

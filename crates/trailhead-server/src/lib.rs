@@ -503,12 +503,15 @@ fn trim_heap() -> bool {
     }
 }
 
-/// Hourly, moves events older than the undo window to `events_archive`.
+/// Hourly, moves events older than the undo window to `events_archive`, and drops idempotency keys past their day.
 fn spawn_archiver(state: Arc<AppState>) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60 * 60));
         loop {
             tick.tick().await;
+            if let Err(e) = state.store.prune_idempotency_keys().await {
+                tracing::warn!(error = %e, "pruning idempotency keys failed");
+            }
             let mut total = 0;
             loop {
                 match state.store.archive_events().await {

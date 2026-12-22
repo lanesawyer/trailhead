@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
@@ -22,6 +22,8 @@ use crate::AppState;
 const FAILURES_TO_NOTIFY: u32 = 3;
 /// How much of what a run writes to stderr is kept, from its end.
 const STDERR_KEPT: usize = 16 * 1024;
+/// How long after the program ends its stderr is still read. A process it left behind outside its group can hold it open.
+const STDERR_AFTER: Duration = Duration::from_secs(1);
 /// How many of stderr's last lines a failed run's error is.
 const ERROR_LINES: usize = 20;
 /// How long a run's token lasts at least; one reminted is good for this or twice the time limit, the longer.
@@ -127,7 +129,7 @@ async fn run_once(state: &AppState, ctx: &Ctx, id: &str, ready: Ready, stale: bo
     let connectors = &state.connectors;
     let config = connectors.config.get().ok_or("this server runs no connectors")?;
     let timeout = ready.manifest.timeout;
-    let token = connectors
+    let run_token = connectors
         .token(&state.store, ctx, id, timeout)
         .await
         .map_err(|e| format!("the server couldn't make the run's token: {e}"))?;
@@ -145,7 +147,7 @@ async fn run_once(state: &AppState, ctx: &Ctx, id: &str, ready: Ready, stale: bo
     cmd.env_clear()
         .envs(config.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .env(env::URL, &config.url)
-        .env(env::TOKEN, token)
+        .env(env::TOKEN, &run_token)
         .env(env::SETTINGS, Value::Object(ready.settings).to_string())
         .env(env::STATE, &state_file);
     for (name, value) in &ready.secrets {
@@ -160,7 +162,8 @@ async fn run_once(state: &AppState, ctx: &Ctx, id: &str, ready: Ready, stale: bo
     let mut child = cmd.spawn().map_err(|e| format!("couldn't start {}: {e}", ready.program.display()))?;
     let pid = child.id();
     let stderr = child.stderr.take().expect("stderr is piped");
-    let tail = tokio::spawn(read_tail(stderr));
+    let kept = Arc::new(Mutex::new(VecDeque::with_capacity(STDERR_KEPT)));
+    let mut reading = tokio::spawn(read_tail(stderr, kept.clone()));
     let mut stopping = state.shutdown.subscribe();
     let ended = tokio::select! {
         waited = tokio::time::timeout(timeout, child.wait()) => match waited {
@@ -169,11 +172,16 @@ async fn run_once(state: &AppState, ctx: &Ctx, id: &str, ready: Ready, stale: bo
         },
         _ = stopping.wait_for(|s| *s) => Ended::Stopped,
     };
+    // However it ended: what it started and left running goes with it.
+    kill_group(pid);
     if !matches!(ended, Ended::Exited(_)) {
-        kill_group(pid);
         let _ = child.wait().await;
     }
-    let tail = last_lines(&tail.await.unwrap_or_default());
+    if tokio::time::timeout(STDERR_AFTER, &mut reading).await.is_err() {
+        reading.abort();
+    }
+    let secrets = ready.secrets.iter().map(|(_, value)| value.as_str()).chain([run_token.as_str()]);
+    let tail = redacted(&last_lines(lock(&kept).make_contiguous()), secrets);
     match ended {
         Ended::Exited(Ok(status)) if status.success() => Ok(()),
         Ended::Exited(Ok(status)) if tail.is_empty() => {
@@ -189,19 +197,26 @@ async fn run_once(state: &AppState, ctx: &Ctx, id: &str, ready: Ready, stale: bo
     }
 }
 
-/// Everything read from `stderr`, keeping only its last [`STDERR_KEPT`] bytes.
-async fn read_tail(mut stderr: tokio::process::ChildStderr) -> Vec<u8> {
-    let mut kept = VecDeque::with_capacity(STDERR_KEPT);
+/// `text` with every secret in it blanked: what a run says goes to the log, its record and a notification.
+fn redacted<'a>(text: &str, secrets: impl Iterator<Item = &'a str>) -> String {
+    let mut secrets: Vec<&str> = secrets.filter(|s| !s.is_empty()).collect();
+    // The longest first, so one that holds another goes whole.
+    secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    secrets.iter().fold(text.to_string(), |text, secret| text.replace(secret, "[secret]"))
+}
+
+/// Reads `stderr` to its end, leaving its last [`STDERR_KEPT`] bytes in `kept`.
+async fn read_tail(mut stderr: tokio::process::ChildStderr, kept: Arc<Mutex<VecDeque<u8>>>) {
     let mut buf = [0u8; 4096];
     while let Ok(n) = stderr.read(&mut buf).await {
         if n == 0 {
             break;
         }
+        let mut kept = lock(&kept);
         kept.extend(&buf[..n]);
         let over = kept.len().saturating_sub(STDERR_KEPT);
         kept.drain(..over);
     }
-    kept.into()
 }
 
 /// The last [`ERROR_LINES`] lines that say something, trimmed.

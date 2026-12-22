@@ -42,7 +42,9 @@ async fn keys_expire_after_a_day() {
     env.store.idempotency_complete(&env.human, "k", &response("old")).await.unwrap();
     env.advance(23 * 3600);
     assert_eq!(env.store.idempotency_begin(&env.human, "k", &fp).await.unwrap(), Some(response("old")));
+    assert_eq!(env.store.prune_idempotency_keys().await.unwrap(), 0);
     env.advance(2 * 3600);
+    assert_eq!(env.store.prune_idempotency_keys().await.unwrap(), 1);
     let other = idempotency_fingerprint("POST", "/v1/projects", b"{}");
     assert_eq!(env.store.idempotency_begin(&env.human, "k", &other).await.unwrap(), None);
 }

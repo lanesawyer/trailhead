@@ -13,7 +13,7 @@ use crate::auth::Auth;
 use crate::error::{ApiResult, Json, Path, Query};
 use crate::openapi::ErrorBody;
 
-use super::{S, created};
+use super::{S, created_secret};
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct CreateWebhook {
@@ -38,7 +38,7 @@ pub(crate) struct CreateWebhook {
 )]
 pub(crate) async fn create_webhook(State(s): S, Auth(ctx): Auth, Json(b): Json<CreateWebhook>) -> ApiResult<Response> {
     let (webhook, secret) = s.store.create_webhook(&ctx, &b.url, b.event_kinds).await?;
-    Ok(created(CreatedWebhook { webhook, secret }))
+    Ok(created_secret("webhook", CreatedWebhook { webhook, secret }))
 }
 
 #[utoipa::path(

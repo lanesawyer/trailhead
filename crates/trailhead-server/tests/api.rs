@@ -397,6 +397,20 @@ async fn idempotency_key_replays_the_first_response() {
 }
 
 #[tokio::test]
+async fn a_secret_is_not_stored_under_the_key_that_made_it() {
+    let api = Api::new().await;
+    let human = api.human.clone();
+    let key = [("idempotency-key", "k-1")];
+    let first = api.call(Some(&human), "POST", "/v1/agents", Some(json!({"name": "a"})), &key).await;
+    assert!(first.body["secret"].is_string(), "{}", first.body);
+    let again = api.call(Some(&human), "POST", "/v1/agents", Some(json!({"name": "a"})), &key).await;
+    assert_eq!((again.status, &again.body["error"]["code"]), (StatusCode::CONFLICT, &json!("already_exists")));
+    assert_eq!(again.headers["idempotent-replayed"], "true");
+    let said = again.body["error"]["message"].as_str().unwrap();
+    assert_eq!(said, "the agent this request made, whose secret is shown only once, already exists");
+}
+
+#[tokio::test]
 async fn failed_requests_are_not_cached_under_their_key() {
     let api = Api::new().await;
     let human = api.human.clone();
