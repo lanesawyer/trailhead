@@ -30,9 +30,10 @@ trim = "\"$TRAILHEAD_DAEMON\" trim-cargo --cap 12884901888"
 fmt = "cargo fmt --all --check"
 lint = "cargo clippy --all-targets -- -D warnings"
 test = "cargo test"
-# Lookout isn't a default member, so the checks above skip it; these run when a change touches the UI (TRAIL-691).
-ui-lint = { run = "cargo clippy -p trailhead-ui -p trailhead-lookout --all-targets -- -D warnings", paths = ["clients/**"] }
-ui-test = { run = "cargo test -p trailhead-ui -p trailhead-lookout", paths = ["clients/**"] }
+# The crates in clients/ aren't default members, so the checks above skip them; these run when a change touches the UI, on
+# the same crates as CI's `ui` job (TRAIL-691).
+ui-lint = { run = "cargo clippy -p trailhead-ui -p trailhead-shell -p trailhead-app-example -p trailhead-lookout -p trailhead-desktop --all-targets -- -D warnings", paths = ["clients/**"] }
+ui-test = { run = "cargo test -p trailhead-ui -p trailhead-shell -p trailhead-app-example -p trailhead-lookout -p trailhead-desktop", paths = ["clients/**"] }
 
 # Pictures of what a UI change draws, before and after, for the task and the reviewer (docs/factory/sandbox.md#pictures).
 [factory.shots]
