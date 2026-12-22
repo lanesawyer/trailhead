@@ -5,6 +5,7 @@
 //! It knows nothing of what an app does with the link. An app reads the API with a [`Fetch`], whose answer is the
 //! app's own message, and runs its own streams as [`LinkJob`]s, which report over the app's own channels.
 
+use std::collections::VecDeque;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -473,40 +474,73 @@ async fn run(
     let (reports, mut report_rx) = tokio_mpsc::unbounded_channel();
     let mut net = Net::new(config, endpoint, http, events, reports, jobs);
     net.records = records.into_iter().map(|spec| (spec, Resume::default())).collect();
-    match target {
-        Some(t) => net.connect(&t).await,
-        None => net.set(Link::Offline, Some(Reason::NoTarget)),
+    if target.is_none() {
+        net.set(Link::Offline, Some(Reason::NoTarget));
     }
-
-    let mut tick = interval(net.config.status_retry);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    loop {
-        tokio::select! {
-            command = commands.recv() => match command {
-                Some(NetCommand::Connect(t)) => net.connect(&t).await,
-                Some(NetCommand::Disconnect) => net.disconnect(),
-                Some(NetCommand::Login(token)) => {
-                    net.release_probe();
-                    net.pasted = Some(token.trim().to_string());
-                    net.check().await;
-                }
-                Some(NetCommand::Request { id, attempt, request }) => net.request(id, attempt, *request),
-                Some(NetCommand::Fetch(fetch)) => net.fetch(fetch),
-                None => break,
-            },
-            Some((run, report)) = report_rx.recv() => net.on_report(run, report),
-            _ = tick.tick() => {
-                if net.probe_due() {
-                    net.check().await;
-                }
-                // A slow probe mustn't be followed at once by the next, or an `Offline` is replaced before anyone sees it.
-                tick.reset();
-            }
-        }
-    }
+    serve(&mut net, target.map(NetCommand::Connect), &mut commands, &mut report_rx).await;
     net.stop_sync();
     net.stop_jobs();
     net.endpoint.close().await;
+}
+
+/// Runs the commands in order, `first` before any, and probes between them, until the app lets go of the channel.
+/// That ends a probe or a dial at once: a server that doesn't answer holds one for seconds, and quitting waits for this.
+async fn serve(
+    net: &mut Net,
+    first: Option<NetCommand>,
+    commands: &mut tokio_mpsc::UnboundedReceiver<NetCommand>,
+    reports: &mut tokio_mpsc::UnboundedReceiver<(u64, Report)>,
+) {
+    let mut held: VecDeque<NetCommand> = first.into_iter().collect();
+    let mut tick = interval(net.config.status_retry);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        let command = match held.pop_front() {
+            Some(command) => Some(command),
+            None => tokio::select! {
+                command = commands.recv() => match command {
+                    Some(command) => Some(command),
+                    None => return,
+                },
+                Some((run, report)) = reports.recv() => {
+                    net.on_report(run, report);
+                    continue;
+                }
+                _ = tick.tick() => None,
+            },
+        };
+        let probe = command.is_none();
+        let work = async {
+            match command {
+                Some(command) => net.command(command).await,
+                None if net.probe_due() => net.check().await,
+                None => {}
+            }
+        };
+        tokio::select! {
+            biased;
+            () = work => {}
+            () = hold(commands, &mut held) => {
+                // Forgetting the server is on disk, so it outlives the window that asked for it.
+                let target = held.iter().rfind(|c| matches!(c, NetCommand::Connect(_) | NetCommand::Disconnect));
+                if matches!(target, Some(NetCommand::Disconnect)) {
+                    net.disconnect();
+                }
+                return;
+            }
+        }
+        if probe {
+            // A slow probe mustn't be followed at once by the next, or an `Offline` is replaced before anyone sees it.
+            tick.reset();
+        }
+    }
+}
+
+/// Keeps the commands that come meanwhile, and returns only once the app has let go of the channel.
+async fn hold(commands: &mut tokio_mpsc::UnboundedReceiver<NetCommand>, held: &mut VecDeque<NetCommand>) {
+    while let Some(command) = commands.recv().await {
+        held.push_back(command);
+    }
 }
 
 async fn bind(config: &NetConfig) -> Result<Endpoint, String> {
@@ -566,6 +600,20 @@ impl Net {
             timings: SyncTimings::default(),
             records: Vec::new(),
             record_syncs: Vec::new(),
+        }
+    }
+
+    async fn command(&mut self, command: NetCommand) {
+        match command {
+            NetCommand::Connect(target) => self.connect(&target).await,
+            NetCommand::Disconnect => self.disconnect(),
+            NetCommand::Login(token) => {
+                self.release_probe();
+                self.pasted = Some(token.trim().to_string());
+                self.check().await;
+            }
+            NetCommand::Request { id, attempt, request } => self.request(id, attempt, *request),
+            NetCommand::Fetch(fetch) => self.fetch(fetch),
         }
     }
 
@@ -991,6 +1039,32 @@ mod tests {
         let mut net = Net::new(config, endpoint, reqwest::Client::new(), events, reports, jobs);
         net.target = Some(Target { id: net.endpoint.id(), api, _tunnel: None });
         (net, rx)
+    }
+
+    #[tokio::test]
+    async fn quitting_doesnt_wait_for_a_probe_and_a_disconnect_asked_meanwhile_still_forgets_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        // Takes connections and never answers one.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (mut net, rx) = net_for(dir.path(), silent.local_addr().unwrap()).await;
+        let saved = net.config.target_file();
+        std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+        std::fs::write(&saved, "the server\n").unwrap();
+        let (commands, mut command_rx) = tokio_mpsc::unbounded_channel();
+        let (_reports, mut report_rx) = tokio_mpsc::unbounded_channel();
+        let asks = async {
+            silent.accept().await.unwrap();
+            assert_eq!(states(&rx), [(Link::Syncing, Some(Reason::Dialing))], "the probe is out");
+            commands.send(NetCommand::Disconnect).unwrap();
+            drop(commands);
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            () = serve(&mut net, None, &mut command_rx, &mut report_rx) => {}
+            () = asks => unreachable!(),
+            () = tokio::time::sleep(Duration::from_secs(3)) => panic!("quitting waited for the probe"),
+        }
+        assert!(!saved.exists());
     }
 
     fn states(rx: &mpsc::Receiver<NetEvent>) -> Vec<(Link, Option<Reason>)> {

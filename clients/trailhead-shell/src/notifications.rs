@@ -143,7 +143,7 @@ pub struct ResolveNotifications {
     pub subject: String,
 }
 
-/// Reads the page of notifications older than any the shell holds, into [`NotificationHistory`].
+/// Reads the page of notifications after the last one read, into [`NotificationHistory`].
 #[derive(Event, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ShowOlder;
 
@@ -151,6 +151,9 @@ pub struct ShowOlder;
 #[derive(Resource, Debug, Default)]
 pub struct NotificationHistory {
     older: Vec<Notification>,
+    /// The last one of the newest run held without a gap, which the next page is read from. The mirror can hold older
+    /// ones too: an old one that changes comes in alone, with those between never read.
+    oldest: Option<Uuid>,
     /// Nothing older is left to read.
     end: bool,
     /// The read in flight, by its number.
@@ -267,7 +270,8 @@ fn forget_older(mut items: MessageReader<SyncItem>, mut history: ResMut<Notifica
     for item in items.read() {
         if let SyncItem::Snapshot(snapshot) = item {
             let end = snapshot.notifications.len() < NOTIFICATIONS;
-            *history = NotificationHistory { end, next: history.next, ..default() };
+            let oldest = snapshot.notifications.last().and_then(|n| n["id"].as_str()?.parse().ok());
+            *history = NotificationHistory { oldest, end, next: history.next, ..default() };
         }
     }
 }
@@ -275,22 +279,20 @@ fn forget_older(mut items: MessageReader<SyncItem>, mut history: ResMut<Notifica
 fn on_show_older(
     _: On<ShowOlder>,
     connection: Res<State<Connection>>,
-    mirrored: Query<&Mirrored<Notification>>,
     mut history: ResMut<NotificationHistory>,
     mut net: MessageWriter<SendNet>,
 ) {
     if history.end || history.asked.is_some() || *connection.get() != Connection::Live {
         return;
     }
-    let oldest = known(mirrored.iter().map(|m| &m.0), &history).last().map(|n| n.id);
     let seq = history.next;
     history.next += 1;
     history.asked = Some(seq);
     history.error = None;
-    net.write(SendNet(NetCommand::Fetch(read_older(seq, oldest))));
+    net.write(SendNet(NetCommand::Fetch(read_older(seq, history.oldest))));
 }
 
-/// Reads the page of notifications raised before `before`, or the newest page when the shell holds none.
+/// Reads the page of notifications raised before `before`, or the newest page without one.
 fn read_older(seq: u64, before: Option<Uuid>) -> Fetch {
     Fetch::new(move |api| async move {
         let result = match api {
@@ -310,6 +312,7 @@ fn hear_older(mut replies: MessageReader<OlderNotifications>, mut history: ResMu
         match &reply.result {
             Ok(page) => {
                 history.end = page.notifications.len() < OLDER_PAGE;
+                history.oldest = page.notifications.last().map(|n| n.id).or(history.oldest);
                 let have: std::collections::HashSet<Uuid> = history.older.iter().map(|n| n.id).collect();
                 let new: Vec<Notification> =
                     page.notifications.iter().filter(|n| !have.contains(&n.id)).cloned().collect();
@@ -366,7 +369,7 @@ mod tests {
     use super::*;
     use crate::fixture::{notification, notification_json, sid, sync_event};
     use crate::sync::Snapshot;
-    use crate::testing::{Other, fill, headless, sent, set_connection};
+    use crate::testing::{Other, feed, fill, headless, sent, set_connection};
     use crate::{Manifest, ShellApp, ShellPlugin};
 
     const NOTES: AppId = AppId("notes");
@@ -445,10 +448,19 @@ mod tests {
         app.world_mut().trigger(ShowOlder);
         assert!(!app.world().resource::<NotificationHistory>().reading(), "not while offline");
         set_connection(&mut app, Connection::Live);
+        // An old one that changes comes in alone: the page still starts from the snapshot's last.
+        let old = notification_json(json!({"id": "o9", "created_at": "2026-01-01T00:00:00Z"}));
+        feed(
+            &mut app,
+            sync_event(
+                json!({"id": 6, "entity": "notification", "entity_id": sid("o9"), "kind": "notification.read", "after": old}),
+            ),
+        );
         app.world_mut().trigger(ShowOlder);
         app.world_mut().trigger(ShowOlder);
         let seq = {
             let history = app.world().resource::<NotificationHistory>();
+            assert_eq!(history.oldest.unwrap().to_string(), sid(&format!("n{}", NOTIFICATIONS - 1)));
             assert!(history.reading(), "one read at a time");
             history.asked.unwrap()
         };
@@ -463,6 +475,7 @@ mod tests {
         app.update();
         let history = app.world().resource::<NotificationHistory>();
         assert_eq!(history.older().len(), 2);
+        assert_eq!(history.oldest.unwrap().to_string(), sid("o2"));
         assert!(history.at_end() && !history.reading(), "a short page is the last");
     }
 

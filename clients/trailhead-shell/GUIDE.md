@@ -146,7 +146,8 @@ fn settings_pages(&self) -> Vec<SettingsPage> {
   setting whose label or note holds every word typed, all of a section whose heading does, and all of a page whose
   title or app name does. A page gets this by being built from the kit's `setting`, `setting_toggle` and
   `spawn_settings_section`, which carry the words they are found by; anything else on a page (a row of buttons, a
-  notice) shows with its section or page. While a search shows, every page is filled at once, so a page's `fill`
+  notice) shows with its section or page. What a page hides itself stays hidden and is found by nothing, as long as the
+  system that hides it runs before `UiPlace` and sets it every frame, not only on a change. While a search shows, every page is filled at once, so a page's `fill`
   and the systems that keep it current must not assume it is the only page there.
 - The page is spawned when it is shown and despawned when another is picked or the modal closes, so keep what it shows
   current from a system of the app's (in `build_ui`) that finds the page's controls by the app's markers and updates

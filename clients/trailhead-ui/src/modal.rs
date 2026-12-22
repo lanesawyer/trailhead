@@ -164,11 +164,23 @@ fn on_request_close(
     }
 }
 
+/// The modals up, in the order they opened.
+#[derive(Resource, Default)]
+struct OpenModals(Vec<Entity>);
+
+fn on_opened(opened: On<Add<ModalRoot>>, mut open: ResMut<OpenModals>) {
+    open.0.push(opened.entity);
+}
+
+fn on_gone(gone: On<Remove<ModalRoot>>, mut open: ResMut<OpenModals>) {
+    open.0.retain(|root| *root != gone.entity);
+}
+
 /// An Escape that starts outside every modal (nothing has the keyboard, so it goes to the window) asks the newest modal
 /// to close. One that starts inside a modal is feathers', which sends the same request from the backdrop.
 fn close_on_escape(
     key: On<FocusedInput<KeyboardInput>>,
-    roots: Query<Entity, With<ModalRoot>>,
+    open: Res<OpenModals>,
     parents: Query<&ChildOf>,
     mut commands: Commands,
 ) {
@@ -181,11 +193,11 @@ fn close_on_escape(
     if pressed.key_code != KeyCode::Escape || !pressed.state.is_pressed() || pressed.repeat {
         return;
     }
-    if roots.contains(start) || parents.iter_ancestors(start).any(|e| roots.contains(e)) {
+    if open.0.contains(&start) || parents.iter_ancestors(start).any(|e| open.0.contains(&e)) {
         return;
     }
-    if let Some(newest) = roots.iter().max_by_key(|root| root.index()) {
-        commands.trigger(RequestClose { source: newest });
+    if let Some(newest) = open.0.last() {
+        commands.trigger(RequestClose { source: *newest });
     }
 }
 
@@ -237,6 +249,9 @@ pub struct ModalPlugin;
 impl Plugin for ModalPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InputFocus>()
+            .init_resource::<OpenModals>()
+            .add_observer(on_opened)
+            .add_observer(on_gone)
             .add_observer(on_request_close)
             .add_observer(close_on_escape)
             .add_systems(Update, (link_slots, focus_requested).chain());
@@ -381,8 +396,14 @@ mod tests {
         app.add_observer(move |_: On<ModalClosed>| {
             seen.fetch_add(1, Ordering::SeqCst);
         });
+        // The older one's entity has the higher index: the newer takes the place of one that is gone.
+        let gone: Vec<Entity> = (0..1000).map(|_| app.world_mut().spawn_empty().id()).collect();
         let older = open(&mut app);
+        for entity in gone {
+            app.world_mut().despawn(entity);
+        }
         let newer = open(&mut app);
+        assert!(newer.index() < older.index());
         // With nothing focused, the press goes to the window.
         let window = window(&mut app);
         escape(&mut app, window);

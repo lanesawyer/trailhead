@@ -6,7 +6,7 @@
 //! settings, sections and the page itself are shown or hidden in place as the words change. Clearing the field, or
 //! picking a tab, goes back to a page.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
@@ -68,10 +68,12 @@ pub(crate) struct SettingsModalUiPlugin;
 
 impl Plugin for SettingsModalUiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(SettingsPagesUiPlugin).add_observer(on_tab).add_observer(on_modal_gone).add_systems(
-            Update,
-            (sync_modal, fill_frame, leave_page, enter_page, mark_tab, narrow_found).chain().before(UiPlace),
-        );
+        app.add_plugins(SettingsPagesUiPlugin)
+            .add_observer(on_tab)
+            .add_observer(on_modal_gone)
+            .add_systems(Update, (sync_modal, fill_frame, leave_page, enter_page, mark_tab).chain().before(UiPlace));
+        // After the pages' own systems, which hide what doesn't apply.
+        app.add_systems(Update, narrow_found.after(UiPlace));
     }
 }
 
@@ -200,6 +202,9 @@ type Found<'w, 's> = (
 /// holds every word, all of a section whose heading does, and all of a page whose title or group does. A section or
 /// a page with nothing to show is hidden, and a line says when nothing matches at all. In place: what is hidden is
 /// still there, and what is shown is the page's own control, as live as on its page.
+///
+/// What a page hides itself (the times of quiet hours that are off) stays hidden and matches nothing. `narrowed` is
+/// what this hid, to tell the two apart.
 fn narrow_found(
     search: Query<&EditableText, With<SettingsSearch>>,
     pages: Res<SettingsPages>,
@@ -207,8 +212,10 @@ fn narrow_found(
     parents: Query<&ChildOf>,
     none: Query<Entity, With<NoSettingMatches>>,
     mut nodes: Query<&mut Node>,
+    mut narrowed: Local<HashSet<Entity>>,
 ) {
     let Some(query) = searched(&search) else {
+        narrowed.clear();
         for line in &none {
             set_display(&mut nodes, line, false);
         }
@@ -233,17 +240,28 @@ fn narrow_found(
         }
         (section, None)
     };
+    let hidden_by_page = |entity: Entity| {
+        let hidden = |e: Entity| !narrowed.contains(&e) && nodes.get(e).is_ok_and(|node| node.display == Display::None);
+        std::iter::once(entity).chain(parents.iter_ancestors(entity)).take_while(|e| !found.contains(*e)).any(hidden)
+    };
     let mut whole_section: HashMap<Entity, bool> = HashMap::new();
     for (section, SettingsHeading(heading)) in &sections {
         let (_, Some(page)) = place(section) else { continue };
+        if hidden_by_page(section) {
+            continue;
+        }
         whole_section.insert(section, whole_page[&page] || matches_search(&query, &[heading]));
     }
     let mut section_shown = whole_section.clone();
+    let mut setting_shown: HashMap<Entity, bool> = HashMap::new();
     for (setting, words) in &settings {
         let (section, Some(page)) = place(setting) else { continue };
+        if hidden_by_page(setting) {
+            continue;
+        }
         let whole = section.map_or(whole_page[&page], |s| whole_section[&s]);
         let show = whole || words.matches(&query);
-        set_display(&mut nodes, setting, show);
+        setting_shown.insert(setting, show);
         if show {
             page_shown.insert(page, true);
             if let Some(section) = section {
@@ -252,9 +270,15 @@ fn narrow_found(
         }
     }
     for (section, show) in &section_shown {
-        set_display(&mut nodes, *section, *show);
         if let (true, (_, Some(page))) = (*show, place(*section)) {
             page_shown.insert(page, true);
+        }
+    }
+    narrowed.clear();
+    for (entity, show) in setting_shown.into_iter().chain(section_shown) {
+        set_display(&mut nodes, entity, show);
+        if !show {
+            narrowed.insert(entity);
         }
     }
     for (page, show) in &page_shown {
@@ -526,6 +550,13 @@ mod tests {
             app.world_mut().query_filtered::<Entity, With<FoundPage>>().iter(app.world()).collect();
         still.sort();
         assert_eq!(still, up, "the pages a search put up stay while it changes");
+
+        // What a page hides stays hidden, and nothing is found by it.
+        search(&mut app, "quiet hours");
+        let (labels, _) = found(&mut app);
+        assert!(labels.contains(&"Quiet hours".into()) && !labels.contains(&"Until".into()), "{labels:?}");
+        search(&mut app, "runs through midnight");
+        assert_eq!(found(&mut app), (vec![], vec![]));
 
         // What is found is the page's own control: a theme picked here is the theme.
         search(&mut app, "theme");
