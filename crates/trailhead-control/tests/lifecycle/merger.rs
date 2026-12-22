@@ -869,6 +869,23 @@ async fn a_push_after_lanes_approval_of_a_grade_three_task_unapproves_it() {
 }
 
 #[tokio::test]
+async fn a_push_between_lanes_approval_and_the_next_pass_unapproves_it() {
+    let (r, queue) = queued_rig_with(&merging());
+    let (key, pr) = reviewed(&r, &queue, 1, "Cargo.toml").await;
+    r.codehost.set_ci(&pr, CiState::Passed);
+    r.factory.reconcile().await.unwrap();
+    r.tracker.approve_as_human(&key);
+    r.codehost.push_to(&pr);
+    r.codehost.set_ci(&pr, CiState::Passed);
+    r.factory.reconcile().await.unwrap();
+
+    assert!(!r.codehost.prs()[0].merged);
+    let task = r.tracker.task(&key);
+    assert_eq!(task.status, Status::InReview, "Lane approved the head before the push");
+    assert_eq!(task.run.merge.unwrap().human_head, None);
+}
+
+#[tokio::test]
 async fn merge_mode_on_without_reviewer_rights_falls_back_to_saying_what_it_would_do() {
     let (r, queue) = queued_rig_with(&merging());
     r.tracker.set_delegated("factory", false);

@@ -1012,20 +1012,26 @@ async fn a_review_still_owed_when_a_person_approves_runs_and_the_approval_stays(
     assert!(r.codehost.prs()[0].merged, "merged on Lane's approval once the review approved");
 }
 
-/// A person pushes to a reviewed PR and then approves it, before the factory has seen the push. The approval is of
-/// the new head, which no review has read, so the review is owed while the task is approved (TRAIL-1469).
+/// A person pushes to a reviewed PR and then approves it, before the factory has seen the push. No review has read the
+/// new head, so one is owed (TRAIL-1469). The factory can't tell this from a push after the approval, so it asks for the
+/// approval again, and the second one stays (TRAIL-1747).
 #[tokio::test]
-async fn a_head_a_person_pushed_and_then_approved_is_still_reviewed() {
+async fn a_head_pushed_around_a_persons_approval_is_reviewed_and_approved_again() {
     let r = rig().await;
     let (key, pr) = in_review(&r, "Add a greeting").await;
     r.codehost.push_to(&pr);
     approve_as_lane(&r, &key).await;
 
+    r.factory.reconcile().await.unwrap();
+    assert_eq!(r.show(&key).await.status, Status::InReview, "the approval may be of the head before the push");
     r.harness.push(Role::Reviewer, Script::new(approve()));
     assert_eq!(r.factory.reconcile().await.unwrap().reviewed, std::slice::from_ref(&key.0));
     let task = r.show(&key).await;
-    assert_eq!(task.status, Status::Approved, "Lane's approval stays");
     assert_eq!(task.run.reviewed_head, Some(CodeHost::head(&r.codehost, &pr).await.unwrap()));
+
+    approve_as_lane(&r, &key).await;
+    r.factory.reconcile().await.unwrap();
+    assert_eq!(r.show(&key).await.status, Status::Approved, "Lane has now approved the head the task showed");
 }
 
 /// TRAIL-1418: a settled conflict request isn't a live conflict rework, so a reopened task isn't dropped again

@@ -210,7 +210,10 @@ impl Factory {
             (approved_head, human_head) = (None, None);
         } else {
             if approved_head.is_none() && human_head.is_none() {
-                human_head = Some(head.clone());
+                // Given on the head the task last showed them, not this one, which may be a push since that nobody
+                // approved (TRAIL-1747).
+                let shown = prev.as_ref().map(|d| &d.head).or(task.run.reviewed_head.as_ref());
+                human_head = Some(shown.unwrap_or(&head).clone());
             }
             let given_on = approved_head.as_ref().or(human_head.as_ref()).cloned();
             // A clean merge of the base branch the host made since (the merger's own update) keeps the approval, Lane's
