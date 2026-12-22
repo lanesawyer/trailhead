@@ -183,6 +183,15 @@ pub struct ServerSettings {
     save_seq: u64,
 }
 
+impl Section {
+    fn other(self) -> Section {
+        match self {
+            Section::Builds => Section::Factory,
+            Section::Factory => Section::Builds,
+        }
+    }
+}
+
 impl ServerSettings {
     pub fn save_state(&self, section: Section) -> &SectionState {
         match section {
@@ -223,6 +232,10 @@ impl ServerSettings {
         }
         if self.save_state(section).saving {
             return Gate::Saving;
+        }
+        // Both are written to one file, and a save names the version of it that it was made against.
+        if self.save_state(section.other()).saving {
+            return Gate::Blocked("The other section is being saved.".into());
         }
         match self.change(section) {
             Err(why) => Gate::Blocked(why),
@@ -492,10 +505,7 @@ fn hear_saved(
                 *settings.save_state_mut(*section) = SectionState { saved: true, ..default() };
                 let edits = settings.clone();
                 settings.read(config.clone(), false);
-                let other = match section {
-                    Section::Builds => Section::Factory,
-                    Section::Factory => Section::Builds,
-                };
+                let other = section.other();
                 if edits.change(other).map_or(true, |c| c.is_some()) {
                     match other {
                         Section::Builds => settings.builds = edits.builds,
@@ -712,6 +722,9 @@ pub(crate) mod tests {
         let fetches = sent(&mut app);
         assert_eq!(fetches.len(), 1, "a second press while saving sends nothing");
         assert_eq!(settings(&app).gate(Section::Builds, true, None), Gate::Saving);
+        app.world_mut().trigger(SaveServerSettings(Section::Factory));
+        app.update();
+        assert!(sent(&mut app).is_empty(), "the other section waits: its change names the file as it was before");
         let mut saved = reply();
         saved["version"] = json!("v2");
         saved["shell"]["repo"] = json!(null);
@@ -726,6 +739,7 @@ pub(crate) mod tests {
         assert_eq!((after.builds.repo.as_str(), after.builds.jobs.as_str()), ("", "4"), "what the server answered");
         assert_eq!(after.config.as_ref().unwrap().version, "v2");
         assert!(after.factory.repos.contains(&"~/Dev/other".to_string()), "the other section's edits stay");
+        assert_eq!(after.gate(Section::Factory, true, None), Gate::Ready);
         assert_eq!(waiting_text(&after.config.unwrap().waiting), "the apps repo and the jobs");
     }
 

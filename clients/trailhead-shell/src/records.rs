@@ -385,6 +385,19 @@ impl RecordMirror {
     }
 }
 
+impl RecordMirror {
+    /// Lets go of every app's records and how far its stream got, but not of what each app keeps.
+    fn forget(&mut self, commands: &mut Commands) {
+        for (_, held) in self.index.drain() {
+            commands.entity(held.entity).despawn();
+        }
+        self.warned.clear();
+        for held in self.apps.values_mut() {
+            *held = AppHeld { declaration: std::mem::take(&mut held.declaration), ..AppHeld::default() };
+        }
+    }
+}
+
 /// Applies the record sync's items to the mirror.
 pub fn apply_records(mut items: MessageReader<RecordItem>, mut mirror: ResMut<RecordMirror>, mut commands: Commands) {
     for item in items.read() {
@@ -392,6 +405,7 @@ pub fn apply_records(mut items: MessageReader<RecordItem>, mut mirror: ResMut<Re
             RecordItem::Snapshot(snapshot) => mirror.apply_snapshot(&mut commands, snapshot),
             RecordItem::Event { app, event } => mirror.apply_event(&mut commands, &app, event),
             RecordItem::Status { app, status } => mirror.apps.entry(app).or_default().status = Some(status),
+            RecordItem::Forget => mirror.forget(&mut commands),
         }
     }
 }
@@ -527,6 +541,20 @@ mod tests {
         assert_eq!(texts(&mut app), [("bread".into(), 1)]);
         let mirror = app.world().resource::<RecordMirror>();
         assert_eq!((mirror.last_event(NOTES), mirror.snapshots(NOTES)), (3, 2));
+    }
+
+    #[test]
+    fn another_servers_records_are_let_go_before_its_successor_has_loaded() {
+        let mut app = app();
+        send(&mut app, [snapshot(5, vec![note("r1", "milk", 1)])]);
+        send(&mut app, [RecordItem::Forget]);
+        assert!(texts(&mut app).is_empty());
+        let mirror = app.world().resource::<RecordMirror>();
+        assert_eq!((mirror.loaded(NOTES, "notes"), mirror.last_event(NOTES)), (false, 0));
+        assert_eq!(mirror.kept(NOTES), ["mail", "notes"], "still what the app keeps");
+        // The other server's events count from their own start.
+        send(&mut app, [RecordItem::Forget, snapshot(1, vec![note("r9", "tea", 1)])]);
+        assert_eq!(texts(&mut app), [("tea".into(), 1)]);
     }
 
     #[test]

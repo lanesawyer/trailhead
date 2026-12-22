@@ -523,8 +523,9 @@ Every write is a command: one REST request, with `If-Match` and an `Idempotency-
 
 The outbox sends only while `Live`. A command in flight when the link drops is sent again with the same key once
 `Live` returns, so a retry the server already applied gets that answer back instead of running twice; a rate-limited
-one is retried after its `Retry-After`; after `MAX_ATTEMPTS` failures it is reported `Failed`. It never silently
-disappears.
+one is retried after its `Retry-After`; after `MAX_ATTEMPTS` failures it is reported `Failed`. When the connection
+comes back on another server, or signed in as someone else, what was waiting is reported `Failed` too, never sent
+there, and the record mirror starts empty (TRAIL-1770). A command never silently disappears.
 
 Modelled on `clients/trailhead-lookout/src/inspector/edit.rs` and `author.rs`:
 

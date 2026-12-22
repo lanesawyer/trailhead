@@ -7,8 +7,9 @@
 //! A control sends [`Submit`] and reads [`CommandDone`]. The [`Outbox`] keeps every command until it has an answer.
 //! Commands go out only while the connection is `Live`. One in flight when the link drops goes back in the queue and
 //! is sent again, with the same key, once `Live` returns, so a retry the server already applied gets that answer
-//! back instead of running twice. A `RateLimited` answer is retried the same way, with the same key, once its
-//! `Retry-After` has passed (capped at [`MAX_RETRY_AFTER`]). After [`MAX_ATTEMPTS`] failures, or once a
+//! back instead of running twice. If it returns on another server, or signed in as someone else
+//! ([`SignedInElsewhere`]), what was waiting is reported failed instead. A `RateLimited` answer is retried the same
+//! way, with the same key, once its `Retry-After` has passed (capped at [`MAX_RETRY_AFTER`]). After [`MAX_ATTEMPTS`] failures, or once a
 //! rate-limited command has been sent that many times in all, it is reported failed (a rate limit is handed back as
 //! `RateLimited`) rather than tried forever.
 
@@ -206,6 +207,11 @@ impl Outbox {
     }
 }
 
+/// The connection signed in on another server than the last time, or as another person. What the outbox holds was
+/// meant for that one.
+#[derive(Event, Debug, Clone, Copy)]
+pub struct SignedInElsewhere;
+
 pub struct CommandsPlugin;
 
 impl Plugin for CommandsPlugin {
@@ -216,7 +222,8 @@ impl Plugin for CommandsPlugin {
             .add_message::<Reply>()
             .add_message::<SendNet>()
             .add_systems(Update, (accept, apply_replies, dispatch.run_if(in_state(Connection::Live))).chain())
-            .add_systems(OnExit(Connection::Live), requeue_sent);
+            .add_systems(OnExit(Connection::Live), requeue_sent)
+            .add_observer(fail_pending);
     }
 }
 
@@ -315,6 +322,17 @@ fn requeue_sent(mut outbox: ResMut<Outbox>) {
     for p in outbox.pending.iter_mut().filter(|p| p.stage == Stage::Sent) {
         p.stage = Stage::Queued;
         p.not_before = None;
+    }
+}
+
+fn fail_pending(_: On<SignedInElsewhere>, mut outbox: ResMut<Outbox>, mut done: MessageWriter<CommandDone>) {
+    for p in outbox.pending.drain(..) {
+        let why = if p.attempts > 0 {
+            "The connection changed to another server or account before this was answered. It may have gone through on the first one."
+        } else {
+            "The connection changed to another server or account before this was sent."
+        };
+        done.write(CommandDone { source: p.source, id: p.id, outcome: Outcome::Failed(why.into()) });
     }
 }
 

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use bevy::prelude::*;
 
-use crate::commands::{CommandsPlugin, Reply};
+use crate::commands::{CommandsPlugin, Reply, SignedInElsewhere};
 use crate::mirror::{MirrorPlugin, apply_sync};
 use crate::net::{ApiAccess, Link, LinkJob, NetCommand, NetConfig, NetEvent, NetHandle, Reason};
 use crate::record_sync::{AppSpec, RecordItem};
@@ -133,6 +133,7 @@ fn apply_events(
     mut sync: MessageWriter<SyncItem>,
     mut records: MessageWriter<RecordItem>,
     mut replies: MessageWriter<Reply>,
+    mut signed_in: Local<Option<(Option<String>, String)>>,
 ) {
     for event in net.0.drain() {
         match event {
@@ -142,7 +143,15 @@ fn apply_events(
                 next.set(link.into());
                 status.reason = reason;
             }
-            NetEvent::Access(access) => commands.insert_resource(Api(access)),
+            NetEvent::Access(access) => {
+                // Sent before anything is synced from the server, so what follows is all its own.
+                let now = (dialed.0.clone(), access.user_id.clone());
+                if signed_in.replace(now.clone()).is_some_and(|before| before != now) {
+                    records.write(RecordItem::Forget);
+                    commands.trigger(SignedInElsewhere);
+                }
+                commands.insert_resource(Api(access));
+            }
             NetEvent::Reply(reply) => {
                 replies.write(reply);
             }
@@ -244,6 +253,27 @@ mod tests {
         events.send(NetEvent::Dialed(None)).unwrap();
         app.update();
         assert_eq!(dialed(&app), None);
+    }
+
+    #[test]
+    fn another_server_or_person_is_signed_in_elsewhere_and_the_same_one_again_is_not() {
+        #[derive(Resource, Default)]
+        struct Changes(usize);
+        let (mut app, events) = app();
+        app.init_resource::<Changes>().add_observer(|_: On<SignedInElsewhere>, mut n: ResMut<Changes>| n.0 += 1);
+        let mut sign_in = |server: &str, user: &str| {
+            let access =
+                ApiAccess { base: String::new(), token: String::new(), user: user.into(), user_id: user.into() };
+            events.send(NetEvent::Dialed(Some(server.into()))).unwrap();
+            events.send(NetEvent::Access(access)).unwrap();
+            app.update();
+            let forgotten = app.world_mut().resource_mut::<Messages<RecordItem>>().drain().count();
+            (app.world().resource::<Changes>().0, forgotten)
+        };
+        assert_eq!(sign_in("home", "lane"), (0, 0), "the first");
+        assert_eq!(sign_in("home", "lane"), (0, 0), "after a drop");
+        assert_eq!(sign_in("work", "lane"), (1, 1));
+        assert_eq!(sign_in("work", "sam"), (2, 1));
     }
 
     #[derive(Message, Debug, PartialEq, Eq)]

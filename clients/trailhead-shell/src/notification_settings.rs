@@ -6,7 +6,8 @@
 //!   opens (`GET /v1/notifications/settings`). Until the server has said them, the defaults hold.
 //! - **Saved** whole, as a command (`PUT /v1/notifications/settings`, [`SaveNotificationSettings`]), from the settings
 //!   last read with only the edited part changed: the Notifications page's draft ([`NotificationsPage`]) or the bell
-//!   panel's focus. What the page shows as kept is what a read after the save says, never the edit.
+//!   panel's focus. Once the server has taken a save, what was sent is what it keeps, and a read after it says so
+//!   again: should that read fail, the next save still starts from this one.
 //! - **What an arrival does** is [`NotificationSettings::alert`] at the [`Clock`]'s time and minute of the day: a silent
 //!   source is listed only (and left out of every count); during quiet hours or focus it is counted and held; a bell
 //!   source rings the bell; an interrupting one rings it while the window has focus and goes to the desktop while it
@@ -277,9 +278,17 @@ struct Reads {
     asked: Option<Duration>,
 }
 
-/// The saves sent, by the control each answers: whether each is the page's.
+/// The saves sent, in order.
 #[derive(Resource, Debug, Default)]
-struct Saves(Vec<(Entity, bool)>);
+struct Saves(Vec<Save>);
+
+#[derive(Debug)]
+struct Save {
+    /// The control it answers.
+    source: Entity,
+    from_page: bool,
+    settings: NotificationSettings,
+}
 
 /// The settings' logic, for a shell with a connection.
 pub(crate) struct NotificationSettingsPlugin;
@@ -358,7 +367,7 @@ fn on_save(
     mut out: MessageWriter<Submit>,
 ) {
     if *connection.get() == Connection::Live {
-        saves.0.push((save.source, false));
+        saves.0.push(Save { source: save.source, from_page: false, settings: save.settings.clone() });
         submit(&mut out, save.source, save.settings.clone());
     }
 }
@@ -376,7 +385,7 @@ fn on_save_page(
     }
     let settings = page.shown(&prefs);
     *page = NotificationsPage { draft: page.draft.clone(), saving: true, ..default() };
-    saves.0.push((save.source, true));
+    saves.0.push(Save { source: save.source, from_page: true, settings: settings.clone() });
     submit(&mut out, save.source, settings);
 }
 
@@ -387,14 +396,16 @@ fn hear_done(
     time: Res<Time<Real>>,
     mut saves: ResMut<Saves>,
     mut reads: ResMut<Reads>,
+    mut prefs: ResMut<NotificationPrefs>,
     mut page: ResMut<NotificationsPage>,
     mut net: MessageWriter<SendNet>,
 ) {
     for d in done.read() {
-        let Some(at) = saves.0.iter().position(|(source, _)| *source == d.source) else { continue };
-        let (_, from_page) = saves.0.remove(at);
+        let Some(at) = saves.0.iter().position(|s| s.source == d.source) else { continue };
+        let Save { from_page, settings, .. } = saves.0.remove(at);
         match &d.outcome {
             Outcome::Ok { .. } => {
+                prefs.set_if_neq(NotificationPrefs { settings, answered: true, error: None });
                 let seq = read(&mut reads, time.elapsed(), &mut net);
                 if from_page {
                     page.confirm = Some(seq);
@@ -835,6 +846,25 @@ mod tests {
         let page = shell.app.world().resource::<NotificationsPage>().clone();
         assert!(page.saved && !page.saving && page.draft == NotificationDraft::default());
         assert_eq!(shell.app.world().resource::<NotificationPrefs>().settings, *put);
+    }
+
+    /// The next save is made over what is held, so it must not put the old settings back (TRAIL-1771).
+    #[test]
+    fn a_save_that_cant_be_read_back_is_still_what_the_next_one_starts_from() {
+        let mut shell = Shell::new(true);
+        set_connection(&mut shell.app, Connection::Live);
+        shell.settings(NotificationSettings::default());
+        shell.app.world_mut().resource_mut::<NotificationsPage>().draft.sound = Some(false);
+        let button = shell.app.world_mut().spawn_empty().id();
+        shell.app.world_mut().trigger(SaveNotificationsPage { source: button });
+        shell.app.update();
+        shell.told();
+        answer(&mut shell.app, button, Outcome::Ok { version: None });
+        let fetch = shell.told().fetches.remove(0);
+        run(&mut shell.app, &fetch, "500 Internal Server Error", "{}".into());
+        let world = shell.app.world();
+        assert!(world.resource::<NotificationsPage>().saved, "the server took it");
+        assert!(!with_focus(&world.resource::<NotificationPrefs>().settings, None).sound);
     }
 
     #[test]

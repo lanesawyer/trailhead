@@ -119,6 +119,23 @@ fn a_command_in_flight_when_the_link_drops_is_sent_again_with_the_same_key() {
 }
 
 #[test]
+fn what_waits_for_one_server_is_never_sent_to_another() {
+    let mut app = app();
+    let control = app.world_mut().spawn_empty().id();
+    set(&mut app, Connection::Live);
+    submit(&mut app, control);
+    let (sent, _) = step(&mut app);
+    set(&mut app, Connection::Offline);
+    app.world_mut().trigger(SignedInElsewhere);
+    set(&mut app, Connection::Live);
+    let (again, done) = step(&mut app);
+    assert!(again.is_empty(), "{again:?}");
+    assert_eq!((done.len(), done[0].source, done[0].id), (1, control, sent[0].0));
+    assert!(matches!(&done[0].outcome, Outcome::Failed(why) if why.contains("may have gone through")), "{done:?}");
+    assert!(app.world().resource::<Outbox>().is_empty());
+}
+
+#[test]
 fn a_stale_no_answer_does_not_resend_a_later_attempt() {
     let mut app = app();
     let control = app.world_mut().spawn_empty().id();

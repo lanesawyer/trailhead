@@ -38,6 +38,8 @@ pub enum RecordItem {
     Event { app: String, event: AppEvent },
     /// Where an app's sync is, when that changes.
     Status { app: String, status: RecordStatus },
+    /// Another server, or another person's sign-in: nothing held so far is from it.
+    Forget,
 }
 
 /// An app's kept collections, read page by page.
