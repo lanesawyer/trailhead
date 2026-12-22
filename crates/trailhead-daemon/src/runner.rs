@@ -137,13 +137,23 @@ pub struct Runner {
     pub heartbeat_every: Duration,
 }
 
+/// How long a prepare may take, its tool installs and a cold `setup` build included, before it is taken to hang. A cold
+/// build of this repo with every target takes over 15 minutes on 4 CPUs.
+const PREPARE_PATIENCE: Duration = Duration::from_secs(90 * 60);
+
 impl Runner {
     pub async fn install_hosts(&self, req: &PrepareRequest) -> Result<Vec<InstallHost>> {
         self.workspace.install_hosts(req).await
     }
 
     pub async fn prepare(&self, req: &PrepareRequest) -> Result<()> {
-        self.workspace.prepare(req).await
+        match tokio::time::timeout(PREPARE_PATIENCE, self.workspace.prepare(req)).await {
+            Ok(prepared) => prepared,
+            Err(_) => {
+                let minutes = PREPARE_PATIENCE.as_secs() / 60;
+                Err(Error::Other(format!("preparing the checkout took over {minutes} minutes, so it was given up on")))
+            }
+        }
     }
 
     pub async fn unpublished(&self, remote_branch: &str) -> Result<bool> {

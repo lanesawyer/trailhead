@@ -1054,6 +1054,20 @@ async fn a_warm_sandbox_that_fails_prepare_repeatedly_is_destroyed_and_the_next_
     assert_eq!(r.compute.checkpoints("trailhead-w1").len(), 1, "built from scratch, not restored: {fresh:?}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_prepare_that_hangs_is_given_up_on_as_an_infrastructure_failure() {
+    let r = rig();
+    let key = r.tracker.add_task("TRAIL", "Add a greeting", "");
+    r.daemon.prepare_takes(std::time::Duration::from_secs(3 * 24 * 3600));
+    let began = tokio::time::Instant::now();
+    let err = r.factory.run_task(&r.tracker.task(&key)).await.unwrap_err();
+    assert!(err.to_string().contains("90 minutes"), "{err}");
+    assert!(began.elapsed() < std::time::Duration::from_secs(2 * 3600));
+    let task = r.tracker.task(&key);
+    assert_eq!((task.status, task.run.infra_failures), (Status::Open, Some(1)));
+    assert!(r.compute.get("trailhead-w1").is_none(), "the sandbox it hung in isn't kept");
+}
+
 #[tokio::test]
 async fn a_reviewer_sandbox_that_fails_prepare_is_destroyed_and_its_daemon_forgotten() {
     let r = rig();

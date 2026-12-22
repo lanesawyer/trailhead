@@ -136,6 +136,7 @@ impl Mise {
             .arg("curl -fsSL --retry 45 --retry-delay 2 --retry-max-time 90 --retry-all-errors https://mise.run | sh")
             .env("MISE_INSTALL_PATH", &target)
             .stdin(Stdio::null())
+            .kill_on_drop(true)
             .output()
             .await
             .map_err(|e| Error::Other(format!("mise install: {e}")))?;
@@ -194,6 +195,7 @@ impl Mise {
             .current_dir(dir)
             .env("MISE_YES", "1")
             .stdin(Stdio::null())
+            .kill_on_drop(true)
             .output()
             .await
             .map_err(|e| Error::Other(format!("mise {}: {e}", args.join(" "))))?;

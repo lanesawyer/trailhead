@@ -254,6 +254,7 @@ impl GitWorkspace {
             .envs(self.git_env.clone())
             .current_dir(cwd)
             .stdin(Stdio::null())
+            .kill_on_drop(true)
             .output()
             .await;
         let out = out.map_err(|e| Error::Other(format!("git {}: {e}", args.join(" "))))?;
