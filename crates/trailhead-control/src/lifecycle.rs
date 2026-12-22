@@ -227,12 +227,10 @@ impl Factory {
     pub(crate) async fn cut_off_breached(&self, task: &Task, sandbox: &Sandbox) -> BreachedSandbox {
         let Err(e) = self.cut_off(sandbox).await else { return BreachedSandbox::Suspended };
         tracing::warn!(task = %task.key, sandbox = %sandbox.name, error = %e, "couldn't cut off the breached sandbox; destroying it");
-        self.daemon_of(sandbox).forget(&sandbox.id).await;
-        if let Err(e) = self.target_of(sandbox).compute.destroy(&sandbox.id).await {
+        if let Err(e) = self.destroy_sandbox(sandbox).await {
             tracing::warn!(task = %task.key, sandbox = %sandbox.name, error = %e, "couldn't destroy the breached sandbox; reconcile retries");
             return BreachedSandbox::Stuck;
         }
-        self.forget_sandbox(&sandbox.id);
         BreachedSandbox::Destroyed
     }
 

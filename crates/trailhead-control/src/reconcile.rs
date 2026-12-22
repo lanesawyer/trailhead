@@ -136,12 +136,8 @@ impl Factory {
                 self.reconcile_pooled(sandbox, &mut done).await;
                 continue;
             }
-            match self.target_of(sandbox).compute.destroy(&sandbox.id).await {
-                Ok(()) => {
-                    self.forget_sandbox(&sandbox.id);
-                    self.status.sandbox_gone(&sandbox.name);
-                    done.destroyed.push(sandbox.name.clone());
-                }
+            match self.destroy_sandbox(sandbox).await {
+                Ok(()) => done.destroyed.push(sandbox.name.clone()),
                 Err(e) => tracing::warn!(sandbox = %sandbox.name, error = %e, "couldn't destroy an orphaned sandbox"),
             }
         }
@@ -348,15 +344,7 @@ impl Factory {
     pub(crate) async fn park_closed(&self, task: &Task, pr: &PrRef) -> Result<()> {
         tracing::warn!(task = %task.key, pr = %pr.url, "the PR was closed without merging; parking");
         self.forget_merge_path(&task.key);
-        // Claimed as it stands, whether open, in review or parked, never reopened first: if the claim then failed, an
-        // open, unheld task could start a rework against this PR (TRAIL-216). An approved task can't be claimed, so it
-        // is unapproved back to in review, still held, rather than passed through open.
-        if task.status == Status::Approved {
-            self.tracker.unapprove(&task.key).await?;
-        }
-        self.tracker.claim(&task.key).await?;
-        let question = messages::pr_closed_question(&pr.url);
-        self.tracker.ask(&task.key, &question).await
+        self.park_in_place(&task.key, &messages::pr_closed_question(&pr.url)).await
     }
 
     /// A PR that no longer merges cleanly with the base branch: a rework merges the base branch in and resolves the
@@ -380,7 +368,6 @@ impl Factory {
         feedback: fn(&str, &str) -> String,
     ) -> Result<()> {
         let round = task.run.conflict_reworks.unwrap_or(0) + 1;
-        self.tracker.report(&task.key, RunPatch::conflict_reworks(round)).await?;
         let base = &self.config.repo.base_branch;
         let body = feedback(&pr.url, base);
         tracing::warn!(task = %task.key, pr = %pr.url, round, "the PR is behind the base branch; reworking");
@@ -443,7 +430,6 @@ impl Factory {
             self.tracker.unapprove(&task.key).await?;
         }
         let round = task.run.conflict_reworks.unwrap_or(0) + 1;
-        self.tracker.report(&task.key, RunPatch::conflict_reworks(round)).await?;
         tracing::warn!(task = %task.key, pr = %pr.url, round, %head, "CI failed on the PR's head; reworking");
         let head = Some(head.to_string());
         let requested = ChangesRequested {

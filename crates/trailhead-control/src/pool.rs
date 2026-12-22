@@ -106,9 +106,7 @@ impl Factory {
         if let Err(e) = ready.await {
             self.forget_install_opened(&sandbox);
             // Not handed out, so nothing else would clean it up before reconcile.
-            self.status.sandbox_gone(&sandbox.name);
-            p.daemon.forget(&sandbox.id).await;
-            if let Err(d) = p.compute.destroy(&sandbox.id).await {
+            if let Err(d) = self.destroy_sandbox(&sandbox).await {
                 tracing::warn!(sandbox = %sandbox.name, error = %d, "couldn't destroy a sandbox that failed to prepare; reconcile will");
             }
             return Err(e);
@@ -174,8 +172,8 @@ impl Factory {
             // Built for another stack: reinstalling on top would keep the old tools, so start over.
             tracing::info!(sandbox = %s.name, "[stack] changed; destroying the pooled sandbox to reinstall");
             dealt_with.insert(s.name.clone());
-            match p.compute.destroy(&s.id).await {
-                Ok(()) => self.forget_sandbox(&s.id),
+            match self.destroy_sandbox(&s).await {
+                Ok(()) => {}
                 Err(e) => {
                     // An idle one doesn't count toward `max_sandboxes` (only a role or a busy state does), but left as it
                     // is it would be retried on every acquire. Broken, it isn't retried and reconcile destroys it. If it
@@ -219,7 +217,7 @@ impl Factory {
         let restored = match self.start_worker(p, &sandbox, warm.as_deref(), began).await {
             Ok(restored) => restored,
             Err((e, short)) => {
-                self.not_started(p, &sandbox, &busy, short && warm.is_some() && !mine, &e).await;
+                self.not_started(&sandbox, &busy, short && warm.is_some() && !mine, &e).await;
                 return Err(e);
             }
         };
@@ -375,11 +373,8 @@ impl Factory {
         }
         tracing::warn!(sandbox = %sandbox.name, error = %e, failures, "prepare failed repeatedly; destroying the sandbox");
         self.pool.prepare_passed(&sandbox.id);
-        match p.compute.destroy(&sandbox.id).await {
-            Ok(()) => self.forget_sandbox(&sandbox.id),
-            Err(d) => {
-                tracing::warn!(sandbox = %sandbox.name, error = %d, "couldn't destroy a sandbox that failed to prepare; reconcile will");
-            }
+        if let Err(d) = self.destroy_sandbox(sandbox).await {
+            tracing::warn!(sandbox = %sandbox.name, error = %d, "couldn't destroy a sandbox that failed to prepare; reconcile will");
         }
     }
 
@@ -387,11 +382,10 @@ impl Factory {
     /// one the task was parked in, whose host had no room for a run: a warm sandbox is a cache, and its checkpoints
     /// are what fills its host, so after enough of those in a row it is destroyed. One a task was parked in may hold
     /// work nobody has pushed, so that one always waits. Anything else goes back to the pool.
-    async fn not_started(&self, p: &Placed, sandbox: &Sandbox, busy: &Labels, no_room: bool, e: &Error) {
+    async fn not_started(&self, sandbox: &Sandbox, busy: &Labels, no_room: bool, e: &Error) {
         if no_room && self.short_too_often(&sandbox.id) {
             tracing::warn!(sandbox = %sandbox.name, error = %e, "no room for a run after repeated waits; destroying the warm sandbox so the next run builds a fresh one");
-            p.daemon.forget(&sandbox.id).await;
-            match self.destroy_pooled(p, sandbox).await {
+            match self.destroy_pooled(sandbox).await {
                 Ok(()) => return,
                 Err(d) => {
                     tracing::warn!(sandbox = %sandbox.name, error = %d, "couldn't destroy it; returning it to the pool");
@@ -418,17 +412,15 @@ impl Factory {
         let p = self.target_of(sandbox);
         p.compute.set_egress(&sandbox.id, &Egress::none()).await?;
         let Some(warm) = sandbox.labels.get(label::WARM).cloned() else {
-            return self.destroy_pooled(p, sandbox).await;
+            return self.destroy_pooled(sandbox).await;
         };
         if self.pool.wants_refresh(&sandbox.name) {
             tracing::info!(sandbox = %sandbox.name, "refresh: destroying the pooled sandbox on release");
-            p.daemon.forget(&sandbox.id).await;
-            return self.destroy_pooled(p, sandbox).await;
+            return self.destroy_pooled(sandbox).await;
         }
         if let Err(e) = p.compute.restore(&sandbox.id, &CheckpointId(warm.clone())).await {
             tracing::warn!(sandbox = %sandbox.name, error = %e, "couldn't restore the warm checkpoint; destroying");
-            p.daemon.forget(&sandbox.id).await;
-            return self.destroy_pooled(p, sandbox).await;
+            return self.destroy_pooled(sandbox).await;
         }
         p.daemon.restored(&sandbox.id).await;
         // The warm checkpoint was built for the stack the sandbox is labelled with, which isn't the current
@@ -459,9 +451,7 @@ impl Factory {
                 done.on_release.push(s.name);
                 continue;
             }
-            let p = self.target_of(&s);
-            p.daemon.forget(&s.id).await;
-            match self.destroy_pooled(p, &s).await {
+            match self.destroy_pooled(&s).await {
                 Ok(()) => {
                     tracing::info!(sandbox = %s.name, "refresh: destroyed an idle pooled sandbox");
                     done.destroyed.push(s.name);
@@ -478,24 +468,28 @@ impl Factory {
         Ok(done)
     }
 
-    /// Drops what the control plane keeps per sandbox, for one that no longer exists, so the maps don't grow
-    /// with every sandbox a long-running server has destroyed (TRAIL-1251).
-    pub(crate) fn forget_sandbox(&self, id: &SandboxId) {
-        self.pool.forget(id);
-    }
-
     /// Counts a preflight that found no room on `id`'s host, and says whether that makes too many in a row.
     fn short_too_often(&self, id: &SandboxId) -> bool {
         self.pool.short_again(id) >= SHORT_PREFLIGHTS_BEFORE_DESTROY
     }
 
-    async fn destroy_pooled(&self, p: &Placed, sandbox: &Sandbox) -> Result<()> {
+    /// Destroys a sandbox and drops all that is kept of it: the connection to its daemon first, which nothing would
+    /// close afterwards, then its record in the pool and on the status board.
+    pub(crate) async fn destroy_sandbox(&self, sandbox: &Sandbox) -> Result<()> {
+        let p = self.target_of(sandbox);
+        p.daemon.forget(&sandbox.id).await;
         p.compute.destroy(&sandbox.id).await?;
-        self.forget_sandbox(&sandbox.id);
+        // So the maps don't grow with every sandbox a long-running server has destroyed (TRAIL-1251).
+        self.pool.forget(&sandbox.id);
+        self.status.sandbox_gone(&sandbox.name);
+        Ok(())
+    }
+
+    async fn destroy_pooled(&self, sandbox: &Sandbox) -> Result<()> {
+        self.destroy_sandbox(sandbox).await?;
         self.pool.refreshed(&sandbox.name);
         // The failure count belongs to the sandbox: the next one built under this name mustn't inherit it.
         self.pool.untroubled(&sandbox.name);
-        self.status.sandbox_gone(&sandbox.name);
         Ok(())
     }
 
@@ -520,14 +514,13 @@ impl Factory {
     /// A pooled sandbox stays; one left busy by an interrupted run goes back to idle. One that keeps failing to
     /// release is given up on, so it can't hold the pool's only place while every retry fails (TRAIL-135).
     pub(crate) async fn reconcile_pooled(&self, sandbox: &Sandbox, done: &mut Reconciled) {
-        let p = self.target_of(sandbox);
         let name = &sandbox.name;
         let state = sandbox.labels.get(label::STATE).map(String::as_str);
         if !self.due(name) {
             return;
         }
         if state == Some(label::BROKEN) || self.abandoned(name) {
-            match self.destroy_pooled(p, sandbox).await {
+            match self.destroy_pooled(sandbox).await {
                 Ok(()) => {
                     tracing::info!(sandbox = %name, "destroyed a broken pooled sandbox");
                     self.pool.untroubled(name);
@@ -564,7 +557,6 @@ impl Factory {
     /// Takes a sandbox out of the pool for good: destroyed if the compute host allows it, otherwise labelled
     /// [`label::BROKEN`] without a role (so it loses connector access) and destroyed by a later reconcile.
     async fn abandon(&self, sandbox: &Sandbox, error: &Error, took: Duration) {
-        let p = self.target_of(sandbox);
         let name = &sandbox.name;
         tracing::error!(
             sandbox = %name,
@@ -573,9 +565,7 @@ impl Factory {
             "giving up on a pooled sandbox that won't release; leaving it out of the pool and starting a new one"
         );
         self.pool.abandon(name);
-        if p.compute.destroy(&sandbox.id).await.is_ok() {
-            self.forget_sandbox(&sandbox.id);
-            self.status.sandbox_gone(name);
+        if self.destroy_sandbox(sandbox).await.is_ok() {
             self.pool.untroubled(name);
             return;
         }

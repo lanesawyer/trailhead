@@ -120,10 +120,8 @@ impl Factory {
         // between the two has the verdict and the spend, and reconcile destroys the sandbox it left.
         let recorded = self.record_review(task, &shown, &round, &sub, grade, run).await;
         // A sandbox that won't go doesn't undo the review either: reconcile destroys the orphan.
-        if let Err(e) = target.compute.destroy(&sandbox.id).await {
+        if let Err(e) = self.destroy_sandbox(&sandbox).await {
             tracing::warn!(task = %task.key, error = %e, "couldn't destroy the reviewer's sandbox; reconcile will");
-        } else {
-            self.status.sandbox_gone(&sandbox.name);
         }
         let run = recorded?;
         if let Err(e) = self.tracker.revoke_sub_agent(name).await {
@@ -377,6 +375,17 @@ impl Factory {
         }
     }
 
+    /// Parks a task with a question for a person. Claimed as it stands, whether open, in review or parked, never
+    /// reopened first: if the claim then failed, an open, unheld task could start a rework (TRAIL-216). An approved
+    /// task can't be claimed, so it is unapproved back to in review, still held, rather than passed through open.
+    pub(crate) async fn park_in_place(&self, key: &TaskKey, question: &str) -> Result<()> {
+        if self.tracker.show(key).await?.status == Status::Approved {
+            self.tracker.unapprove(key).await?;
+        }
+        self.tracker.claim(key).await?;
+        self.tracker.ask(key, question).await
+    }
+
     /// A review asked for changes: the task stays in review, now with changes requested, and has the review in its
     /// metadata, so the next run starts a fresh sandbox from the PR branch and is told what to fix. The task is parked
     /// instead once `round` reviews have asked for changes, which is when a human should look. Reconcile finishes this
@@ -396,9 +405,10 @@ impl Factory {
         };
         let (reviewer, body, kind) = (requested.reviewer.clone(), requested.body.clone(), requested.kind);
         // Recorded before the request is made visible, so the run that picks it up can't miss the review.
-        // A review's round goes in the same write, so a stop between the two can't count it twice (TRAIL-322).
+        // The round it is goes in the same write, so a stop between the two can't count it twice (TRAIL-322).
         let update = RunPatch {
             review_rounds: Patch::from(kind.is_review().then_some(round)),
+            conflict_reworks: Patch::from((!kind.is_review()).then_some(round)),
             // Only a review marks the attempt reviewed. A conflict or failed CI is the factory's own request, and one
             // dropped without a rework (the conflict cleared) must leave a review still owed as owed (TRAIL-1470).
             reviewed: Patch::from(kind.is_review().then_some(requested.attempt)),
@@ -415,14 +425,12 @@ impl Factory {
         self.forget_review_notice(task).await;
         if round >= max {
             tracing::warn!(task = %task.key, round, "the reviewer still wants changes; parking");
-            self.tracker.reopen(&task.key).await?;
-            self.tracker.claim(&task.key).await?;
             let question = match kind {
                 RequestKind::Ci => messages::ci_rework_limit_question(round, max, &body),
                 RequestKind::Conflict => messages::conflict_rework_limit_question(round, max),
                 RequestKind::Review => messages::review_rework_limit_question(round, max, &reviewer, &body),
             };
-            self.tracker.ask(&task.key, &question).await?;
+            self.park_in_place(&task.key, &question).await?;
             // Last, so a reconcile that finishes a park cut short still sees the round that hit the limit. If the
             // write is lost, reconcile retries it while the task waits for a person (`settle_parked_request`).
             self.settle_parked_request(task, &requested, retries).await;
