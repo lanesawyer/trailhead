@@ -66,7 +66,8 @@ pub(crate) struct EventQuery {
     limit: Option<i64>,
     #[serde(default)]
     newest_first: bool,
-    /// Leave out notifications (`task.due_soon`, `task.overdue`).
+    /// Leave out what the actor didn't change: notifications (`task.due_soon`, `task.overdue`), agents created, and
+    /// leases that ran out.
     #[serde(default)]
     changes_only: bool,
     /// Comma-separated kind prefixes, e.g. `claim.,comment.created`. Applied before `limit`.

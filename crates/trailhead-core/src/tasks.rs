@@ -491,7 +491,8 @@ pub struct SearchFilter {
 
 impl Store {
     /// Creates a task with its dependencies in one transaction. A task with the same `source` and `external_id`
-    /// comes back as it is, its dependencies untouched.
+    /// comes back as it is, its dependencies untouched, even if it has been deleted: importing it again doesn't bring
+    /// it back.
     pub async fn create_task(&self, ctx: &Ctx, new: NewTask) -> Result<Task> {
         let title = new.title.trim().to_string();
         if title.is_empty() {
@@ -526,7 +527,11 @@ impl Store {
                     )
                     .await?;
                 if let Some(row) = rows.next().await? {
-                    return task_from_row(&row);
+                    let task = task_from_row(&row)?;
+                    if ctx.projects.as_ref().is_some_and(|scope| !scope.contains(&task.project_id)) {
+                        return Err(Error::AlreadyExists(format!("a task for {source} {ext}, in a project you can't see,")));
+                    }
+                    return Ok(task);
                 }
             }
             let parent_id = match &new.parent {

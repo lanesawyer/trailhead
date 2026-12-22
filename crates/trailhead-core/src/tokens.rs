@@ -78,6 +78,17 @@ async fn project_scope(tx: &Tx, ctx: &Ctx, refs: Option<&[String]>) -> Result<Op
     Ok(Some(serde_json::to_string(&ids)?))
 }
 
+/// Checks a token's rate limit; `None` is the caller's own, if there is one. Never above it.
+fn rate_limit(ctx: &Ctx, wanted: Option<i64>) -> Result<Option<i64>> {
+    match (wanted, ctx.rate_limit) {
+        (Some(n), _) if n < 1 => Err(Error::Invalid("rate limit must be at least 1 request per minute".into())),
+        (Some(n), Some(cap)) if n > cap => {
+            Err(Error::Forbidden(format!("rate limit can't exceed your own ({cap}/min)")))
+        }
+        (wanted, cap) => Ok(wanted.or(cap)),
+    }
+}
+
 /// Checks app ids for `tokens.apps`; `None` or empty stores `NULL`. Never wider than the caller's own reach.
 fn app_scope(ctx: &Ctx, apps: Option<&[String]>) -> Result<Option<String>> {
     let Some(apps) = apps.filter(|a| !a.is_empty()) else { return Ok(None) };
@@ -114,26 +125,14 @@ pub(crate) async fn issue_token(
     if ctx.is_human() && ctx.is_scoped() {
         return Err(Error::Forbidden("a token scoped to projects can't issue tokens".into()));
     }
-    if let Some(n) = opts.rate_limit_per_minute
-        && n < 1
-    {
-        return Err(Error::Invalid("rate limit must be at least 1 request per minute".into()));
-    }
     // A token never gets more than the caller has: an agent's sub-agent
     // inherits its rate limit and projects unless it asks for less.
-    if let Some(cap) = ctx.rate_limit {
-        match opts.rate_limit_per_minute {
-            Some(n) if n > cap => {
-                return Err(Error::Forbidden(format!("rate limit can't exceed your own ({cap}/min)")));
-            }
-            None => opts.rate_limit_per_minute = Some(cap),
-            _ => {}
-        }
-    }
+    opts.rate_limit_per_minute = rate_limit(ctx, opts.rate_limit_per_minute)?;
     if opts.expires_in.is_some_and(|d| !d.is_positive()) {
         return Err(Error::Invalid("a token must expire in the future".into()));
     }
-    let mut expires_at = opts.expires_in.map(|d| tx.now + d);
+    let too_far = |_| Error::Invalid("a token can't expire that far ahead".into());
+    let mut expires_at = opts.expires_in.map(|d| tx.now.checked_add(d)).transpose().map_err(too_far)?;
     if let Some(cap) = ctx.expires_at {
         match expires_at {
             Some(e) if e > cap => return Err(Error::Forbidden("a token can't outlive your own".into())),
@@ -330,18 +329,14 @@ impl Store {
 
     /// Changes a token's project scope or rate limit in place, so a limit can be
     /// tightened or lifted without reissuing the secret. Like revoking, only for
-    /// a person's own tokens and their agents'. Takes effect on the next request.
+    /// a person's own tokens and their agents', and never wider than the caller's own.
+    /// Takes effect on the next request.
     pub async fn update_token(&self, ctx: &Ctx, id: Uuid, patch: TokenPatch) -> Result<Token> {
         if !ctx.is_human() {
             return Err(Error::Forbidden("agents can't change tokens".into()));
         }
         if ctx.is_scoped() {
             return Err(Error::Forbidden("a token scoped to projects can't change tokens".into()));
-        }
-        if let Some(Some(n)) = patch.rate_limit_per_minute
-            && n < 1
-        {
-            return Err(Error::Invalid("rate limit must be at least 1 request per minute".into()));
         }
         self.write(ctx, async |tx| {
             let mut rows = tx
@@ -360,11 +355,18 @@ impl Store {
                 None => before.projects.as_ref().map(serde_json::to_string).transpose()?,
                 Some(refs) => project_scope(tx, ctx, refs.as_deref()).await?,
             };
-            let rate_limit = patch.rate_limit_per_minute.unwrap_or(before.rate_limit_per_minute);
-            let apps = match &patch.apps {
+            let rate_limit = match patch.rate_limit_per_minute {
+                None => before.rate_limit_per_minute,
+                Some(wanted) => rate_limit(ctx, wanted)?,
+            };
+            let mut apps = match &patch.apps {
                 None => before.apps.as_ref().map(serde_json::to_string).transpose()?,
                 Some(apps) => app_scope(ctx, apps.as_deref())?,
             };
+            // A person's token with no limit left on it reaches every app, which the caller may not.
+            if let (None, None, Some(mine), Principal::User(_)) = (&apps, &projects, &ctx.apps, before.principal) {
+                apps = Some(serde_json::to_string(mine)?);
+            }
             let mut rows = tx
                 .conn
                 .query(

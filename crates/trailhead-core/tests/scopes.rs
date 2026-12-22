@@ -208,6 +208,44 @@ async fn tokens_can_be_rescoped_without_reissuing() {
 }
 
 #[tokio::test]
+async fn a_limited_token_cannot_widen_itself() {
+    let env = Env::new().await;
+    let s = &env.store;
+    let me = Principal::User(env.human.user_id);
+    let opts = TokenOptions { apps: Some(vec!["cairn".into()]), rate_limit_per_minute: Some(30), ..Default::default() };
+    let (token, secret) = s.create_token_with(&env.human, me, "cairn", opts).await.unwrap();
+    let limited = s.authenticate(&secret).await.unwrap();
+    let clear = TokenPatch { apps: Some(None), rate_limit_per_minute: Some(None), projects: None };
+    let after = s.update_token(&limited, token.id, clear).await.unwrap();
+    assert_eq!((after.apps, after.rate_limit_per_minute), (Some(vec!["cairn".to_string()]), Some(30)));
+    let faster = TokenPatch { rate_limit_per_minute: Some(Some(31)), ..Default::default() };
+    forbidden(s.update_token(&limited, token.id, faster).await);
+
+    // Lifting another token's project limit doesn't open every app either.
+    let opts = TokenOptions { projects: Some(vec!["AUTH".into()]), ..Default::default() };
+    let (narrow, _) = s.create_token_with(&env.human, me, "narrow", opts).await.unwrap();
+    let lift = TokenPatch { projects: Some(None), ..Default::default() };
+    assert_eq!(s.update_token(&limited, narrow.id, lift).await.unwrap().apps, Some(vec!["cairn".to_string()]));
+
+    let forever = TokenOptions { expires_in: Some(jiff::SignedDuration::MAX), ..Default::default() };
+    assert!(matches!(s.create_token_with(&env.human, me, "forever", forever).await, Err(Error::Invalid(_))));
+}
+
+#[tokio::test]
+async fn an_import_does_not_return_a_task_outside_the_scope() {
+    let Scoped { env, bot, .. } = setup().await;
+    let import = |project: &str| NewTask {
+        project: project.into(),
+        title: "imported".into(),
+        source: Some("todoist".into()),
+        external_id: Some("1".into()),
+        ..Default::default()
+    };
+    env.store.create_task(&env.human, import("WEB")).await.unwrap();
+    assert!(matches!(env.store.create_task(&bot, import("AUTH")).await, Err(Error::AlreadyExists(_))));
+}
+
+#[tokio::test]
 async fn a_changed_scope_applies_on_the_next_request() {
     let env = Env::new().await;
     let s = &env.store;

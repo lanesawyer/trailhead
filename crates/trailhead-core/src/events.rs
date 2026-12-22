@@ -56,6 +56,18 @@ pub(crate) fn scope_sql(ctx: &Ctx) -> String {
     )
 }
 
+/// SQL for [`EventFilter::changes_only`]. A lapsed lease writes `claim.expired` and, right after it, the task leaving
+/// in progress, both as the holder.
+fn changes_sql() -> String {
+    format!(
+        "{} AND entity != 'agent' AND kind != 'claim.expired'
+         AND NOT (kind = 'task.updated' AND json_extract(before, '$.status') = 'in_progress' AND EXISTS (
+             SELECT 1 FROM events lapse WHERE lapse.id = events.id - 1 AND lapse.kind = 'claim.expired'
+             AND lapse.task_id = events.task_id AND lapse.batch_id = events.batch_id))",
+        crate::reminders::NOT_NOTIFICATION_SQL
+    )
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct EventFilter {
     /// Cursor: only events with a greater id. This is how SSE and webhook
@@ -73,7 +85,8 @@ pub struct EventFilter {
     pub newest_first: bool,
     /// Also read `events_archive`. Ids are kept on archiving, so order is unchanged.
     pub include_archived: bool,
-    /// Leave out notifications such as `task.due_soon`, which change nothing, and `agent.created`, which undo can't revert.
+    /// Only what the actor changed: not notifications such as `task.due_soon`, not `agent.created`, which undo can't
+    /// revert, and not a lease running out, which is recorded as the holder's.
     pub changes_only: bool,
     /// Kind prefixes, e.g. `claim.` or `comment.created`; empty means every kind.
     pub kinds: Vec<String>,
@@ -100,43 +113,57 @@ impl Store {
             Some(p) => Some(find_project(&conn, ctx, p).await?.id.to_string()),
             None => None,
         };
-        let rows = conn
-            .query(
-                &format!(
-                    "SELECT {EVENT_COLS} FROM {} WHERE workspace_id = ?1
-                     AND (?2 IS NULL OR id > ?2) AND (?3 IS NULL OR task_id = ?3)
-                     AND (?4 IS NULL OR actor_id = ?4) AND (?5 IS NULL OR batch_id = ?5)
-                     AND (?6 IS NULL OR at >= ?6) AND {} AND (?8 = 0 OR ({} AND entity != 'agent'))
-                     AND (?9 IS NULL OR EXISTS (
-                         SELECT 1 FROM json_each(?9) k WHERE substr(events.kind, 1, length(k.value)) = k.value))
-                     AND (?10 IS NULL OR id < ?10)
-                     AND (?11 IS NULL OR task_id IN (SELECT id FROM tasks WHERE project_id = ?11)
-                          OR (entity = 'project' AND entity_id = ?11))
-                     ORDER BY id {} LIMIT ?7",
-                    if filter.include_archived {
-                        "(SELECT * FROM events UNION ALL SELECT * FROM events_archive) AS events"
-                    } else {
-                        "events"
-                    },
-                    scope_sql(ctx),
-                    crate::reminders::NOT_NOTIFICATION_SQL,
-                    if filter.newest_first { "DESC" } else { "ASC" }
-                ),
-                libsql::params![
-                    ctx.workspace_id.to_string(),
-                    filter.after_id,
-                    task_id,
-                    filter.actor_id.map(|a| a.to_string()),
-                    filter.batch_id.map(|b| b.to_string()),
-                    filter.since.map(crate::db::fmt_ts),
-                    filter.limit.unwrap_or(100),
-                    filter.changes_only,
-                    (!filter.kinds.is_empty()).then(|| serde_json::to_string(&filter.kinds)).transpose()?,
-                    filter.before_id,
-                    project_id,
-                ],
-            )
-            .await?;
+        // Only the filters that are set, so SQLite seeks to the cursor: `?2 IS NULL OR id > ?2` made it read the whole
+        // log for every stream on every commit (TRAIL-1759).
+        let from = if filter.include_archived {
+            "(SELECT * FROM events UNION ALL SELECT * FROM events_archive) AS events"
+        } else {
+            "events"
+        };
+        let mut sql = format!("SELECT {EVENT_COLS} FROM {from} WHERE workspace_id = ?1 AND {}", scope_sql(ctx));
+        if filter.changes_only {
+            sql.push_str(&format!(" AND {}", changes_sql()));
+        }
+        let mut params: Vec<libsql::Value> = vec![ctx.workspace_id.to_string().into()];
+        let mut push = |clause: &str, v: libsql::Value| {
+            params.push(v);
+            sql.push_str(&clause.replace('?', &format!("?{}", params.len())));
+        };
+        if let Some(id) = filter.after_id {
+            push(" AND id > ?", id.into());
+        }
+        if let Some(id) = filter.before_id {
+            push(" AND id < ?", id.into());
+        }
+        if let Some(id) = task_id {
+            push(" AND task_id = ?", id.into());
+        }
+        if let Some(id) = project_id {
+            push(
+                " AND (task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR (entity = 'project' AND entity_id = ?))",
+                id.into(),
+            );
+        }
+        if let Some(id) = filter.actor_id {
+            push(" AND actor_id = ?", id.to_string().into());
+        }
+        if let Some(id) = filter.batch_id {
+            push(" AND batch_id = ?", id.to_string().into());
+        }
+        if let Some(at) = filter.since {
+            push(" AND at >= ?", fmt_ts(at).into());
+        }
+        if !filter.kinds.is_empty() {
+            push(
+                " AND EXISTS (SELECT 1 FROM json_each(?) k WHERE substr(events.kind, 1, length(k.value)) = k.value)",
+                serde_json::to_string(&filter.kinds)?.into(),
+            );
+        }
+        push(
+            if filter.newest_first { " ORDER BY id DESC LIMIT ?" } else { " ORDER BY id LIMIT ?" },
+            filter.limit.unwrap_or(100).into(),
+        );
+        let rows = conn.query(&sql, params).await?;
         collect(rows, event_from_row).await
     }
 

@@ -187,20 +187,24 @@ impl Store {
     pub async fn list_app_events(&self, ctx: &Ctx, app: &str, filter: AppEventFilter) -> Result<Vec<AppEvent>> {
         let db = self.app(ctx, app).await?;
         let conn = db.reader()?;
-        let rows = conn
-            .query(
-                &format!(
-                    "SELECT {EVENT_COLS} FROM events WHERE (?1 IS NULL OR collection = ?1)
-                     AND (?2 IS NULL OR record_id = ?2) AND (?3 IS NULL OR id > ?3) ORDER BY id LIMIT ?4"
-                ),
-                libsql::params![
-                    filter.collection,
-                    filter.record.map(|r| r.to_string()),
-                    filter.after_id,
-                    filter.limit.unwrap_or(100)
-                ],
-            )
-            .await?;
+        // Only the filters that are set, so SQLite seeks to the cursor.
+        let mut sql = format!("SELECT {EVENT_COLS} FROM events WHERE 1");
+        let mut params: Vec<libsql::Value> = Vec::new();
+        let mut push = |clause: &str, v: libsql::Value| {
+            params.push(v);
+            sql.push_str(&clause.replace('?', &format!("?{}", params.len())));
+        };
+        if let Some(collection) = filter.collection {
+            push(" AND collection = ?", collection.into());
+        }
+        if let Some(id) = filter.record {
+            push(" AND record_id = ?", id.to_string().into());
+        }
+        if let Some(id) = filter.after_id {
+            push(" AND id > ?", id.into());
+        }
+        push(" ORDER BY id LIMIT ?", filter.limit.unwrap_or(100).into());
+        let rows = conn.query(&sql, params).await?;
         collect(rows, event_from_row).await
     }
 

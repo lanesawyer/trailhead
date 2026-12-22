@@ -1063,6 +1063,30 @@ async fn changes_only_skips_agent_creation_so_undo_last_reaches_the_real_change(
 }
 
 #[tokio::test]
+async fn changes_only_skips_a_lapsed_lease_so_undo_last_reaches_the_real_change() {
+    let env = Env::new().await;
+    let (a, b) = (env.agent("a").await, env.agent("b").await);
+    let (leased, edited) = (env.task("leased").await, env.task("edited").await);
+    env.store.claim(&a, &leased.key, Some(60)).await.unwrap();
+    let rename = |t: &str| TaskPatch { title: Some(t.into()), ..Default::default() };
+    env.store.update_task(&a, &edited.key, rename("a's edit"), None).await.unwrap();
+    env.advance(120);
+    env.store.ready(&b, None, None, GradeFilter::Any).await.unwrap();
+
+    let mine = |changes_only| EventFilter {
+        actor_id: Some(a.actor_id()),
+        newest_first: true,
+        changes_only,
+        limit: Some(1),
+        ..Default::default()
+    };
+    let newest = env.store.list_events(&a, mine(false)).await.unwrap().pop().unwrap();
+    assert_eq!((newest.kind.as_str(), newest.task_id), ("task.updated", Some(leased.id)), "the lapse is the newest");
+    let last = env.store.list_events(&a, mine(true)).await.unwrap().pop().unwrap();
+    assert_eq!((last.kind.as_str(), last.task_id), ("task.updated", Some(edited.id)));
+}
+
+#[tokio::test]
 async fn delegated_reviewers_can_approve() {
     let env = Env::new().await;
     let worker = env.agent("worker").await;
