@@ -196,6 +196,7 @@ pub enum ToDaemon {
     Prepare(PrepareRequest),
     /// Asks which hosts installing the request's tools needs (`FromDaemon::InstallHosts`). The daemon installs nothing.
     InstallHosts(PrepareRequest),
+    /// Starts a run. The same request again joins the run it started; another with that run's name is refused.
     Run(Box<RunRequest>),
     /// Resumes following a run after a dropped connection: the daemon sends the events after the first `seen`,
     /// then the rest of the run as usual. A run the daemon doesn't know ends with `Failed(NotFound)`.

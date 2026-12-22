@@ -3,11 +3,13 @@
 //! peer check.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use iroh::address_lookup::MemoryLookup;
+use iroh::endpoint::Connection;
 use iroh::endpoint::presets;
-use iroh::protocol::Router;
+use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{Endpoint, RelayMode, SecretKey};
 use tokio::sync::Notify;
 use trailhead_control::{Factory, Host, Outcome};
@@ -253,6 +255,76 @@ async fn a_run_survives_a_dropped_connection() {
     assert_eq!(r.harness.contexts().len(), 1, "the run went on rather than starting again");
     assert_eq!(r.compute.wakes("flaky"), 2, "redialed once after the drop");
     assert_eq!(r.tracker.task(&key).status, Status::InReview);
+}
+
+/// A connection lost while the daemon waits for the lockdown, which is what cuts it on a Sprite (TRAIL-1769).
+#[tokio::test]
+async fn a_connection_lost_during_the_lockdown_doesnt_lose_the_run() {
+    let mut r = Rig::new().await;
+    r.serve("locking").await;
+    let sandbox = r.sandbox("locking").await;
+    let key = r.tracker.add_task("TRAIL", "Slow", "");
+    let gate = Arc::new(Notify::new());
+    r.local.gate_lockdown(gate.clone());
+    r.harness.push(Role::Worker, Script::new(changes()));
+    let cred = r.tracker.create_sub_agent("locking-a1", "TRAIL", Duration::from_secs(600)).await.unwrap();
+    let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let remote = r.remote.clone();
+    let run = tokio::spawn({
+        let sandbox = sandbox.clone();
+        let req =
+            RunRequest { blocked_hosts: vec!["registry.invalid".into()], ..request("locking-a1", key.clone(), cred) };
+        async move { remote.run(&sandbox, req, events).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    r.remote.forget(&sandbox).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    gate.notify_one();
+
+    let report = tokio::time::timeout(Duration::from_secs(20), run).await.unwrap().unwrap().unwrap();
+    assert!(matches!(report.result, RunResult::PrOpened(_)), "{:?}", report.result);
+    assert_eq!(r.compute.wakes("locking"), 2, "redialed once after the drop");
+    assert_eq!(r.harness.contexts().len(), 1, "it joined the run rather than starting another");
+}
+
+/// Hangs up on the first request without acting on it, as a daemon that dies or loses its network just then does.
+#[derive(Debug)]
+struct DropsFirst {
+    daemon: DaemonProtocol,
+    dropped: AtomicBool,
+}
+
+impl ProtocolHandler for DropsFirst {
+    async fn accept(&self, conn: Connection) -> Result<(), AcceptError> {
+        if self.dropped.swap(true, Ordering::SeqCst) {
+            return self.daemon.accept(conn).await;
+        }
+        let (_send, mut recv) = conn.accept_bi().await?;
+        let _ = read_frame::<ToDaemon>(&mut recv).await;
+        conn.close(0u32.into(), b"gone");
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_run_request_that_never_arrived_is_sent_again() {
+    let mut r = Rig::new().await;
+    let sandbox = r.sandbox("deaf").await;
+    let program = r.remote.program(&sandbox);
+    let secrets: DaemonSecrets = serde_json::from_slice(&program.files[1].contents).unwrap();
+    let ep = endpoint(trailhead_wire::parse_secret_key(&secrets.secret_key).unwrap(), None).await;
+    r.lookup.add_endpoint_info(ep.addr());
+    let daemon = DaemonProtocol::new(r.local.runner(), r.control.id());
+    let router = Router::builder(ep).accept(ALPN, DropsFirst { daemon, dropped: AtomicBool::new(false) }).spawn();
+    r.routers.push(router);
+
+    let key = r.tracker.add_task("TRAIL", "Slow", "");
+    r.harness.push(Role::Worker, Script::new(changes()));
+    let cred = r.tracker.create_sub_agent("deaf-a1", "TRAIL", Duration::from_secs(600)).await.unwrap();
+    let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let run = r.remote.run(&sandbox, request("deaf-a1", key, cred), events);
+    let report = tokio::time::timeout(Duration::from_secs(20), run).await.unwrap().unwrap();
+    assert!(matches!(report.result, RunResult::PrOpened(_)), "{:?}", report.result);
 }
 
 #[tokio::test]

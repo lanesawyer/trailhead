@@ -273,13 +273,15 @@ impl RemoteDaemon {
         let conn = self.connection(sandbox, patience).await?;
         conn.open_bi().await.map_err(io_err)
     }
-    /// Starts a run and follows it to its report. A dropped connection doesn't end the run: the daemon keeps it
-    /// going, and this redials and reattaches, picking up the events after the last one it saw.
+    /// Starts a run (`start`), or attaches to one already going, and follows it to its report. A dropped connection
+    /// doesn't end the run: the daemon keeps it going, and this redials and reattaches, picking up the events after
+    /// the last one it saw. Until one has arrived the daemon may never have got the request, so it is sent again; a
+    /// daemon that did get it joins the run it started (TRAIL-1769).
     async fn follow(
         &self,
         sandbox: &SandboxId,
-        run: String,
-        mut hello: ToDaemon,
+        run: &str,
+        start: Option<RunRequest>,
         events: &EventSink,
         cancels: &mut mpsc::UnboundedReceiver<()>,
     ) -> Result<RunReport> {
@@ -288,6 +290,10 @@ impl RemoteDaemon {
         let mut reattached = 0;
         loop {
             let (mut send, recv) = self.open(sandbox, RECONNECT_PATIENCE).await?;
+            let hello = match &start {
+                Some(req) if seen == 0 => ToDaemon::Run(Box::new(req.clone())),
+                _ => ToDaemon::Attach { run: run.to_string(), seen },
+            };
             let mut sent = write_frame(&mut send, &hello).await;
             if cancelled && sent.is_ok() {
                 sent = write_frame(&mut send, &ToDaemon::Cancel).await;
@@ -338,7 +344,6 @@ impl RemoteDaemon {
             }
             tracing::warn!(sandbox = %sandbox.0, %run, seen, error = %lost, "lost the daemon mid-run; reattaching");
             self.disconnect(sandbox);
-            hello = ToDaemon::Attach { run: run.clone(), seen };
         }
     }
 
@@ -426,7 +431,8 @@ impl Daemon for RemoteDaemon {
         // Registered before connecting, so a cancel that arrives while dialing is kept and sent once the run starts.
         let (cancel_tx, mut cancel_rx) = mpsc::unbounded_channel();
         self.cancels.lock().unwrap().insert(sandbox.clone(), cancel_tx);
-        let result = self.follow(sandbox, req.run.clone(), ToDaemon::Run(Box::new(req)), &events, &mut cancel_rx).await;
+        let run = req.run.clone();
+        let result = self.follow(sandbox, &run, Some(req), &events, &mut cancel_rx).await;
         self.cancels.lock().unwrap().remove(sandbox);
         result
     }
@@ -434,8 +440,7 @@ impl Daemon for RemoteDaemon {
     async fn attach(&self, sandbox: &SandboxId, run: &str, events: EventSink) -> Result<RunReport> {
         let (cancel_tx, mut cancel_rx) = mpsc::unbounded_channel();
         self.cancels.lock().unwrap().insert(sandbox.clone(), cancel_tx);
-        let hello = ToDaemon::Attach { run: run.to_string(), seen: 0 };
-        let result = self.follow(sandbox, run.to_string(), hello, &events, &mut cancel_rx).await;
+        let result = self.follow(sandbox, run, None, &events, &mut cancel_rx).await;
         self.cancels.lock().unwrap().remove(sandbox);
         result
     }

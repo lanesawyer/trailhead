@@ -102,6 +102,8 @@ pub fn watch_network(endpoint: Endpoint) {
 
 /// A run on the daemon, which goes on whether or not a control plane is following it.
 struct LiveRun {
+    /// What was asked for, so the same request sent again joins this run.
+    req: RunRequest,
     log: watch::Sender<RunLog>,
     cancel: Arc<Notify>,
     /// Counts the streams that have followed the run, so a detached stream's watchdog can tell if another came.
@@ -221,7 +223,7 @@ impl DaemonProtocol {
                 };
                 return reply_with(&mut send, &reply).await;
             }
-            ToDaemon::Run(req) => match self.start(*req).await {
+            ToDaemon::Run(req) => match self.start(*req) {
                 Ok(live) => (live, 0),
                 Err(e) => return reply_with(&mut send, &FromDaemon::Failed(e)).await,
             },
@@ -293,11 +295,8 @@ impl DaemonProtocol {
         self.runs.lock().unwrap().get(run).cloned()
     }
 
-    /// Starts a run on its own task, so it outlives the stream that asked for it.
-    async fn start(&self, mut req: RunRequest) -> Result<Arc<LiveRun>> {
-        if self.runs.lock().unwrap().contains_key(&req.run) {
-            return Err(Error::Conflict(format!("run {} already started; attach to it", req.run)));
-        }
+    /// Waits out the lockdown the control plane just asked for.
+    async fn confirm_lockdown(&self, req: &mut RunRequest) -> Result<()> {
         // Narrowing a Sprite's egress resets which relay IPs it lets through, so once the lockdown is confirmed, the
         // relay names are resolved again (see `resolve_iroh_hosts`) and iroh is told to reconnect.
         KEEP_RESOLVED.lock().unwrap().extend(req.allowed_hosts.iter().cloned());
@@ -309,7 +308,14 @@ impl DaemonProtocol {
                 ep.network_change().await;
             }
         }
+        Ok(())
+    }
+
+    /// Starts a run on its own task, so it outlives the stream that asked for it. It is on record before anything
+    /// that can take a while or cut that stream, so a control plane that asks again for the same run joins it.
+    fn start(&self, mut req: RunRequest) -> Result<Arc<LiveRun>> {
         let live = Arc::new(LiveRun {
+            req: req.clone(),
             log: watch::Sender::new(RunLog::default()),
             cancel: Arc::default(),
             followers: AtomicU64::new(0),
@@ -317,16 +323,26 @@ impl DaemonProtocol {
         });
         {
             let mut runs = self.runs.lock().unwrap();
+            if let Some(going) = runs.get(&req.run) {
+                if going.req != req {
+                    return Err(Error::Conflict(format!("run {} already started; attach to it", req.run)));
+                }
+                tracing::info!(run = %req.run, "joining the run already started");
+                return Ok(going.clone());
+            }
             // A sandbox runs one step at a time, so once a new run starts, nobody will ask for a finished one.
             runs.retain(|_, r| r.log.borrow().result.is_none());
             runs.insert(req.run.clone(), live.clone());
         }
         let (events, mut rx) = mpsc::unbounded_channel();
-        let runner = self.runner.clone();
         let hold = self.holds.as_ref().map(|h| h.hold());
         let mut run = tokio::spawn({
+            let daemon = self.clone();
             let cancel = live.cancel.clone();
-            async move { runner.run(req, events, cancel).await }
+            async move {
+                daemon.confirm_lockdown(&mut req).await?;
+                daemon.runner.run(req, events, cancel).await
+            }
         });
         tokio::spawn({
             let live = live.clone();

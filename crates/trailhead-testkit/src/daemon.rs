@@ -57,6 +57,7 @@ pub struct FakeWorkspace {
     /// Outputs the next prepares that run a `setup` check fail it with, after the checkout is otherwise ready.
     setup_errors: Mutex<VecDeque<String>>,
     prepare_gate: Mutex<Option<Arc<Notify>>>,
+    lockdown_gate: Mutex<Option<Arc<Notify>>>,
     /// How long each later prepare takes, on tokio's clock.
     prepare_takes: Mutex<Duration>,
     /// Whether the checkout holds work that exists nowhere else, and the remote branches asked about.
@@ -138,7 +139,11 @@ impl Workspace for FakeWorkspace {
         Ok(())
     }
 
-    async fn confirm_blocked(&self, _hosts: &[String]) -> Result<()> {
+    async fn confirm_blocked(&self, hosts: &[String]) -> Result<()> {
+        let gate = self.lockdown_gate.lock().unwrap().clone().filter(|_| !hosts.is_empty());
+        if let Some(gate) = gate {
+            gate.notified().await;
+        }
         Ok(())
     }
 
@@ -475,6 +480,12 @@ impl LocalDaemon {
 
     pub fn pass_check(&self, name: &str) {
         self.workspace.failing.lock().unwrap().remove(name);
+    }
+
+    /// Holds a run that has hosts to block at the start, as though egress still let them through, until `gate` is
+    /// notified.
+    pub fn gate_lockdown(&self, gate: Arc<Notify>) {
+        *self.workspace.lockdown_gate.lock().unwrap() = Some(gate);
     }
 
     /// Makes every later prepare wait for `gate`, like a cold build.
