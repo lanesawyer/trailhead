@@ -81,7 +81,13 @@ fn changes() -> RunOutcome {
 }
 
 fn approve() -> RunOutcome {
-    RunOutcome::Verdict { kind: VerdictKind::Approve, body: "Fine.".into(), follow_ups: vec![], raise_grade: None }
+    RunOutcome::Verdict {
+        kind: VerdictKind::Approve,
+        body: "Fine.".into(),
+        follow_ups: vec![],
+        raise_grade: None,
+        pr_title: None,
+    }
 }
 
 /// A worker sandbox held for `repo`.

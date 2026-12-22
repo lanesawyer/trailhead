@@ -23,6 +23,7 @@ async fn an_error_finishing_a_run_is_reported_as_its_outcome() {
             body: "Looks right.".into(),
             follow_ups: vec![],
             raise_grade: None,
+            pr_title: None,
         }),
     );
     let connect: Connect = {

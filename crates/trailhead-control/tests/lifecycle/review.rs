@@ -115,7 +115,13 @@ async fn a_review_left_from_before_a_restart_doesnt_hold_up_workers() {
 }
 
 fn approve_with(follow_ups: Vec<FollowUp>) -> RunOutcome {
-    RunOutcome::Verdict { kind: VerdictKind::Approve, body: "Fine.".into(), follow_ups, raise_grade: None }
+    RunOutcome::Verdict {
+        kind: VerdictKind::Approve,
+        body: "Fine.".into(),
+        follow_ups,
+        raise_grade: None,
+        pr_title: None,
+    }
 }
 
 fn follow_up(title: &str, priority: Option<u8>) -> FollowUp {
@@ -194,10 +200,30 @@ async fn no_tasks_are_filed_for_an_empty_list_or_a_request_for_changes() {
         body: "Add a test.".into(),
         follow_ups: vec![follow_up("Rename it", None)],
         raise_grade: None,
+        pr_title: None,
     };
     r.harness.push(Role::Reviewer, Script::new(outcome));
     r.factory.tick().await.unwrap();
     assert_eq!(r.tracker.tasks_in("TRAIL").len(), 1);
+}
+
+#[tokio::test]
+async fn a_reviewers_title_renames_the_pr_with_no_rework() {
+    let mut r = rig();
+    r.factory = r.factory.with_codehost(Arc::new(r.codehost.clone()));
+    let key = r.tracker.add_task("TRAIL", "Add a greeting", "Acceptance: `hi()` exists.");
+    r.harness.push(Role::Worker, Script::new(changes()));
+    let outcome = RunOutcome::Verdict {
+        kind: VerdictKind::Approve,
+        body: "Fine.".into(),
+        follow_ups: vec![],
+        raise_grade: None,
+        pr_title: Some("fix(core): add a greeting [TRAIL-1]".into()),
+    };
+    r.harness.push(Role::Reviewer, Script::new(outcome));
+    r.factory.tick().await.unwrap();
+    assert_eq!(r.codehost.prs()[0].spec.title, "fix(core): add a greeting [TRAIL-1]");
+    assert_eq!(r.tracker.task(&key).run.changes_requested, None);
 }
 
 #[tokio::test]
@@ -297,6 +323,7 @@ async fn a_rework_started_by_hand_gets_the_prs_last_review_as_feedback() {
         reviewer: "factory/trail-1-a1-r1".into(),
         model: None,
         raise_grade: None,
+        pr_title: None,
     };
     r.tracker.record_verdict(&key, &verdict).await.unwrap();
     assert_eq!(r.tracker.task(&key).run.changes_requested, None);

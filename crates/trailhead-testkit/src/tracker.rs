@@ -286,7 +286,14 @@ impl FakeTracker {
                 "request_changes" => VerdictKind::RequestChanges,
                 _ => return None,
             };
-            Some(Verdict { kind, body: body.to_string(), reviewer: c.author.clone(), model: None, raise_grade: None })
+            Some(Verdict {
+                kind,
+                body: body.to_string(),
+                reviewer: c.author.clone(),
+                model: None,
+                raise_grade: None,
+                pr_title: None,
+            })
         }))
     }
 
@@ -1190,7 +1197,7 @@ mod tests {
     }
 
     fn verdict(kind: VerdictKind) -> Verdict {
-        Verdict { kind, body: "b".into(), reviewer: "r".into(), model: None, raise_grade: None }
+        Verdict { kind, body: "b".into(), reviewer: "r".into(), model: None, raise_grade: None, pr_title: None }
     }
 
     /// A rework claimed from review, then a lapsed lease: `expire_claim` returns it to review while the review still

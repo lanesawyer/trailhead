@@ -802,6 +802,11 @@ impl CodeHost for GitHub {
         Ok(p["title"].as_str().unwrap_or_default().to_string())
     }
 
+    async fn set_title(&self, pr: &PrRef, title: &str) -> Result<()> {
+        let path = format!("{}/pulls/{}", Self::repo_path(&pr.repo), pr.number);
+        self.call(self.request(Method::PATCH, &path).json(&json!({ "title": title }))).await.map(drop)
+    }
+
     async fn head(&self, pr: &PrRef) -> Result<String> {
         let path = format!("{}/pulls/{}", Self::repo_path(&pr.repo), pr.number);
         let p = self.call_cached(self.request(Method::GET, &path)).await?;

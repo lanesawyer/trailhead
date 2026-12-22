@@ -33,7 +33,7 @@ review)
   ;;
 approve)
   asst a1 '{"type":"text","text":"Reviewing."}'
-  echo '{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"outcome":"approve","summary":"Fine.","follow_ups":[{"title":"Cover the edge","description":"No test for empty input.","priority":2},{"title":"  "},{"title":"Rename it","priority":0},{"title":"Split it","priority":5}]}}'
+  echo '{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"outcome":"approve","summary":"Fine.","title":"fix(core): add a greeting","follow_ups":[{"title":"Cover the edge","description":"No test for empty input.","priority":2},{"title":"  "},{"title":"Rename it","priority":0},{"title":"Split it","priority":5}]}}'
   ;;
 question)
   asst q1 '{"type":"text","text":"Hmm."}'
@@ -356,6 +356,7 @@ async fn reviewer_verdict_from_result_text() {
             body: "Missing a test for hi().".into(),
             follow_ups: vec![],
             raise_grade: None,
+            pr_title: None,
         }
     );
     let log = std::fs::read_to_string(&r.log).unwrap();
@@ -402,7 +403,13 @@ async fn approving_review_carries_follow_ups() {
     ];
     assert_eq!(
         out,
-        RunOutcome::Verdict { kind: VerdictKind::Approve, body: "Fine.".into(), follow_ups, raise_grade: None }
+        RunOutcome::Verdict {
+            kind: VerdictKind::Approve,
+            body: "Fine.".into(),
+            follow_ups,
+            raise_grade: None,
+            pr_title: Some("fix(core): add a greeting [TRAIL-1]".into())
+        }
     );
 }
 

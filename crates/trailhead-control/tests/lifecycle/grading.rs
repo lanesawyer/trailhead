@@ -112,6 +112,7 @@ async fn a_reviewer_can_raise_the_grade() {
         body: "Fine.".into(),
         follow_ups: vec![],
         raise_grade: Some(raise),
+        pr_title: None,
     };
     r.harness.push(Role::Reviewer, Script::new(verdict));
     r.factory.tick().await.unwrap();
@@ -144,6 +145,7 @@ async fn a_raise_outlives_a_review_that_couldnt_be_recorded() {
         body: "Fine.".into(),
         follow_ups: vec![],
         raise_grade: Some(raise),
+        pr_title: None,
     };
     r.harness.push(Role::Reviewer, Script::new(verdict));
     let reviewer = format!("factory/{}", trailhead_factory::review_name(&key, 1, 1));
@@ -189,6 +191,7 @@ async fn a_reviewer_cant_lower_the_grade() {
         body: "Fine.".into(),
         follow_ups: vec![],
         raise_grade: Some(lower),
+        pr_title: None,
     };
     r.harness.push(Role::Reviewer, Script::new(verdict));
     r.factory.tick().await.unwrap();
@@ -208,6 +211,7 @@ async fn a_failed_reviewer_revoke_doesnt_drop_the_verdict() {
         body: "Fine.".into(),
         follow_ups: vec![],
         raise_grade: Some(raise),
+        pr_title: None,
     };
     r.harness.push(Role::Reviewer, Script::new(verdict));
     // The worker's revoke and the reviewer's both fail.

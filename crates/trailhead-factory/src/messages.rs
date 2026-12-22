@@ -579,6 +579,11 @@ pub fn review_no_verdict_question(failures: u32, max: u32, error: &str) -> Strin
     )
 }
 
+/// The note left when the PR couldn't be given the title its reviewer asked for.
+pub fn retitle_failed_note(url: &str, title: &str, error: &dyn std::fmt::Display) -> String {
+    format!("The reviewer gave {url} a new title, and renaming it failed: {error}\n\nThe title: {title}")
+}
+
 /// The error recorded when a reviewer's run ended without a verdict. `result` is how it ended.
 pub fn review_without_verdict(result: &dyn std::fmt::Debug) -> String {
     format!("the reviewer ended without a verdict: {result:?}")
@@ -877,6 +882,7 @@ mod tests {
             reviewer: "factory/trail-1-a1-r1".into(),
             model: Some(ModelId("m".into())),
             raise_grade: None,
+            pr_title: None,
         };
         let filed = [Filed { key: TaskKey("TRAIL-9".into()), title: "Tidy".into(), existing: true }];
         assert_eq!(

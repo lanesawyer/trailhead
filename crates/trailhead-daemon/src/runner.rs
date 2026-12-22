@@ -754,13 +754,14 @@ impl Runner {
                 self.attach_shots(req, tracker, &pr, pushed_over, taken.shots).await;
                 Ok((RunResult::PrOpened(pr), checks))
             }
-            RunOutcome::Verdict { kind, body, follow_ups, raise_grade } => {
+            RunOutcome::Verdict { kind, body, follow_ups, raise_grade, pr_title } => {
                 let verdict = Verdict {
                     kind,
                     body,
                     reviewer: tracker.agent().to_string(),
                     model: Some(req.model.clone()),
                     raise_grade,
+                    pr_title,
                 };
                 self.record_verdict(req, tracker, &verdict, &follow_ups).await?;
                 Ok((RunResult::Reviewed(verdict), Vec::new()))

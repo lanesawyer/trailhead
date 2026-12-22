@@ -145,6 +145,9 @@ impl CodeHost for GatewayCodeHost {
     async fn title(&self, pr: &PrRef) -> Result<String> {
         self.host().await?.title(pr).await
     }
+    async fn set_title(&self, pr: &PrRef, title: &str) -> Result<()> {
+        self.host().await?.set_title(pr, title).await
+    }
     async fn files(&self, pr: &PrRef) -> Result<Vec<ChangedFile>> {
         self.host().await?.files(pr).await
     }

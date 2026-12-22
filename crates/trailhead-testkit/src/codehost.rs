@@ -547,6 +547,11 @@ impl CodeHost for FakeCodeHost {
         self.find(pr, |p, _| p.spec.title.clone())
     }
 
+    async fn set_title(&self, pr: &PrRef, title: &str) -> Result<()> {
+        self.count("set_title");
+        self.find(pr, |p, _| p.spec.title = title.to_string())
+    }
+
     async fn head(&self, pr: &PrRef) -> Result<String> {
         self.count("head");
         let branch = self.find(pr, |p, _| (pr.repo.slug(), p.spec.branch.clone()))?;

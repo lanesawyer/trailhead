@@ -193,6 +193,7 @@ async fn work_flows_from_trailhead_over_the_tunnel() {
                 priority: Priority::new(2),
             }],
             raise_grade: None,
+            pr_title: None,
         })
         .steps(1, 10_000),
     );
@@ -251,6 +252,7 @@ async fn a_follow_up_already_open_is_found_through_the_tunnel() {
                 priority: Priority::new(2),
             }],
             raise_grade: None,
+            pr_title: None,
         })
         .steps(1, 10_000),
     );
@@ -298,6 +300,7 @@ async fn a_change_s_pictures_reach_the_task_and_its_reviewer_through_the_tunnel(
             body: "Looks right.".into(),
             follow_ups: vec![],
             raise_grade: None,
+            pr_title: None,
         }),
     );
 

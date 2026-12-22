@@ -286,6 +286,16 @@ async fn edit_comment(
     Json(json!({})).into_response()
 }
 
+async fn edit_pull(
+    State(g): State<Shared>,
+    Path((_, _, n)): Path<(String, String, u64)>,
+    Json(b): Json<Value>,
+) -> Response {
+    let mut g = g.lock().unwrap();
+    g.prs[n as usize - 1]["title"] = b["title"].clone();
+    Json(g.prs[n as usize - 1].clone()).into_response()
+}
+
 async fn get_pull(
     State(g): State<Shared>,
     Path((_, _, n)): Path<(String, String, u64)>,
@@ -485,7 +495,7 @@ async fn serve() -> (Shared, String) {
         .route("/repos/{o}/{r}/git/blobs", post(create_blob))
         .route("/repos/{o}/{r}/git/trees", post(create_tree))
         .route("/repos/{o}/{r}/pulls", post(pulls).get(list_pulls))
-        .route("/repos/{o}/{r}/pulls/{n}", get(get_pull))
+        .route("/repos/{o}/{r}/pulls/{n}", get(get_pull).patch(edit_pull))
         .route("/graphql", post(graphql))
         .route("/repos/{o}/{r}/commits/{sha}/status", get(combined_status))
         .route("/repos/{o}/{r}/actions/runs", get(actions_runs))
@@ -1110,6 +1120,8 @@ async fn unchanged_pr_reads_are_conditional_and_answered_from_the_cache() {
     // A change shows through at once: the ETag no longer matches.
     git.lock().unwrap().prs[0]["title"] = json!("renamed");
     assert_eq!(gh.title(&pr).await.unwrap(), "renamed");
+    gh.set_title(&pr, "fix(core): again").await.unwrap();
+    assert_eq!(gh.title(&pr).await.unwrap(), "fix(core): again");
 }
 
 #[tokio::test]

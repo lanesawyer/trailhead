@@ -142,6 +142,7 @@ async fn spec_to_reviewed_pr_on_the_real_engine() {
                 priority: Some(pr(2)),
             }],
             raise_grade: None,
+            pr_title: None,
         }),
     );
 
@@ -448,7 +449,13 @@ async fn last_review_names_its_reviewer_like_human_context_does() {
 }
 
 fn request_changes(body: &str) -> RunOutcome {
-    RunOutcome::Verdict { kind: VerdictKind::RequestChanges, body: body.into(), follow_ups: vec![], raise_grade: None }
+    RunOutcome::Verdict {
+        kind: VerdictKind::RequestChanges,
+        body: body.into(),
+        follow_ups: vec![],
+        raise_grade: None,
+        pr_title: None,
+    }
 }
 
 #[tokio::test]
@@ -471,6 +478,7 @@ async fn requested_changes_stay_in_review_then_rework_on_the_real_engine() {
             body: "LGTM".into(),
             follow_ups: vec![],
             raise_grade: None,
+            pr_title: None,
         }),
     );
     let ran = r.factory.tick().await.unwrap();
@@ -586,6 +594,7 @@ async fn in_review(r: &Rig, title: &str) -> (TaskKey, trailhead_factory::PrRef) 
             body: "LGTM".into(),
             follow_ups: vec![],
             raise_grade: None,
+            pr_title: None,
         }),
     );
     r.factory.tick().await.unwrap();
@@ -716,7 +725,13 @@ async fn a_pr_closed_without_merging_parks_its_task_for_lane() {
 }
 
 fn approve() -> RunOutcome {
-    RunOutcome::Verdict { kind: VerdictKind::Approve, body: "LGTM".into(), follow_ups: vec![], raise_grade: None }
+    RunOutcome::Verdict {
+        kind: VerdictKind::Approve,
+        body: "LGTM".into(),
+        follow_ups: vec![],
+        raise_grade: None,
+        pr_title: None,
+    }
 }
 
 #[tokio::test]
@@ -1066,6 +1081,7 @@ async fn reviewer_requests_changes(r: &Rig, key: &TaskKey, body: &str) {
         reviewer: String::new(),
         model: None,
         raise_grade: None,
+        pr_title: None,
     };
     reviewer.record_verdict(key, &verdict).await.unwrap();
 }
@@ -1283,6 +1299,7 @@ async fn a_request_for_changes_after_conflicts_counts_as_one_round() {
             body: "Add a test.".into(),
             follow_ups: vec![],
             raise_grade: None,
+            pr_title: None,
         }),
     );
     r.factory.tick().await.unwrap();
@@ -1412,6 +1429,7 @@ async fn last_review_reads_the_reviewers_verdict_and_the_latest_wins() {
         reviewer: String::new(),
         model: Some(ModelId(model.into())),
         raise_grade: None,
+        pr_title: None,
     };
 
     reviewer.record_verdict(&key, &verdict(VerdictKind::RequestChanges, "Add a test.", "opus")).await.unwrap();
@@ -1441,6 +1459,7 @@ async fn last_review_names_a_sibling_reviewer_when_read_from_a_sub_agent() {
         reviewer: String::new(),
         model: None,
         raise_grade: None,
+        pr_title: None,
     };
     reviewer.record_verdict(&key, &verdict).await.unwrap();
 

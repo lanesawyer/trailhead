@@ -23,7 +23,7 @@ pub fn schema(role: Role) -> Value {
             },
             "title": {
                 "type": "string",
-                "description": "For done: a conventional commit title for the change, `type(scope): message`, with type one of feat, fix, perf, refactor, docs, test, chore, ci, build and scope the crate or area (factory, core, server, cli, daemon, docs). The task key is appended for you. E.g. `fix(factory): send the prompt on stdin so big PRs can be reviewed`.",
+                "description": "For done: a conventional commit title for the change, `type(scope): message`, with type one of feat, fix, perf, refactor, docs, test, chore, ci, build and scope the crate or area (factory, core, server, cli, daemon, docs). The task key is appended for you. E.g. `fix(factory): send the prompt on stdin so big PRs can be reviewed`. For a review: only if the PR's title is wrong, the title it should have, in the same form.",
             },
             "question": { "type": "string", "description": "For needs_input: the one question for a human." },
             "follow_ups": {
@@ -268,7 +268,8 @@ pub(crate) fn pr_title_section(title: Option<&str>, key: &str) -> String {
     };
     format!(
         "\n\n{shown} It must be a conventional commit (`type(scope): message`, which the repo's changelog \
-         requires) that fits the change: a fix titled feat, or a wrong scope, is a reason to request changes. The \
+         requires) that fits the change. If it doesn't (a fix titled feat, a wrong scope), give the right one in `title` and \
+         the factory renames the PR: that alone is no reason to request changes, since the worker can't edit it. The \
          task key comes last in square brackets (`... [{key}]`), not parentheses."
     )
 }

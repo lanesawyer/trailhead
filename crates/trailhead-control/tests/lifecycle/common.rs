@@ -140,6 +140,7 @@ pub fn approve() -> RunOutcome {
         body: "Looks right; tests cover it.".into(),
         follow_ups: vec![],
         raise_grade: None,
+        pr_title: None,
     }
 }
 
@@ -218,7 +219,13 @@ budget = { usd = 5",
 }
 
 pub fn request_changes(body: &str) -> RunOutcome {
-    RunOutcome::Verdict { kind: VerdictKind::RequestChanges, body: body.into(), follow_ups: vec![], raise_grade: None }
+    RunOutcome::Verdict {
+        kind: VerdictKind::RequestChanges,
+        body: body.into(),
+        follow_ups: vec![],
+        raise_grade: None,
+        pr_title: None,
+    }
 }
 
 /// A rig whose factory works only the subtasks of TRAIL-1 and reads PRs through the code host, which grading needs.

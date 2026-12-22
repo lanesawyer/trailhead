@@ -204,6 +204,10 @@ impl Factory {
         match run {
             Finished::Report(RunReport { result: RunResult::Reviewed(verdict), .. }, _) => {
                 self.backoff.release(&task.key);
+                // Before the gates, which may merge the PR: a squash merge takes its title.
+                if let Some(title) = &verdict.pr_title {
+                    self.retitle(&task.key, pr, title).await;
+                }
                 if verdict.kind == VerdictKind::RequestChanges {
                     let requested = ChangesRequested {
                         reviewer: verdict.reviewer.clone(),
@@ -251,6 +255,21 @@ impl Factory {
                 self.tracker.reopen(&task.key).await?;
                 self.park_review_breach(&task.key, breach, true, retries).await?;
                 Ok(Outcome::Parked { reason })
+            }
+        }
+    }
+
+    /// Gives the PR the title its reviewer asked for, which a worker can't (TRAIL-1062). Best-effort: the review stands
+    /// whatever its title comes to, so a failure is noted on the task for a person to rename it by hand.
+    async fn retitle(&self, key: &TaskKey, pr: &PrRef, title: &str) {
+        let Some(codehost) = &self.codehost else { return };
+        match codehost.set_title(pr, title).await {
+            Ok(()) => tracing::info!(task = %key, title, "renamed the PR as its reviewer asked"),
+            Err(e) => {
+                tracing::warn!(task = %key, title, error = %e, "couldn't rename the PR as its reviewer asked");
+                if let Err(e) = self.tracker.note(key, &messages::retitle_failed_note(&pr.url, title, &e)).await {
+                    tracing::warn!(task = %key, error = %e, "couldn't note the title the PR should have");
+                }
             }
         }
     }
@@ -465,7 +484,14 @@ impl Factory {
             if self.tracker.show(&task.key).await?.status == Status::Approved {
                 self.tracker.unapprove(&task.key).await?;
             }
-            let verdict = Verdict { kind: VerdictKind::RequestChanges, body, reviewer, model: None, raise_grade: None };
+            let verdict = Verdict {
+                kind: VerdictKind::RequestChanges,
+                body,
+                reviewer,
+                model: None,
+                raise_grade: None,
+                pr_title: None,
+            };
             self.tracker.record_verdict(&task.key, &verdict).await?;
         }
         tracing::info!(task = %task.key, round, "changes requested; left in review for a rework");

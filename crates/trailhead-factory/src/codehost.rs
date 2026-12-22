@@ -201,6 +201,7 @@ pub trait CodeHost: Send + Sync {
     async fn head_branch(&self, pr: &PrRef) -> Result<Option<String>>;
     /// The PR's current title, which a squash merge takes as its commit subject.
     async fn title(&self, pr: &PrRef) -> Result<String>;
+    async fn set_title(&self, pr: &PrRef, title: &str) -> Result<()>;
     /// The files the PR changes, with how and by how many lines, for grading it. At most [`MAX_LISTED_FILES`]: a list
     /// that long may be missing the rest, and is graded as if it were.
     async fn files(&self, pr: &PrRef) -> Result<Vec<ChangedFile>>;

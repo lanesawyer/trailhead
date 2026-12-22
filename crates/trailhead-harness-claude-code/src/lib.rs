@@ -390,6 +390,16 @@ fn follow_ups(answer: &Value) -> Vec<FollowUp> {
         .collect()
 }
 
+/// The title a reviewer gives the PR in place of the one it has, if it gave one the changelog can use.
+fn pr_title(ctx: &RunContext, answer: &Value) -> Option<String> {
+    let given = answer["title"].as_str().filter(|t| !t.trim().is_empty())?;
+    let (title, valid) = conventional_title(Some(given), &ctx.task.key, &ctx.task.title);
+    if !valid {
+        tracing::warn!(task = %ctx.task.key.0, title = given, "the reviewer's title for the PR isn't conventional; leaving the PR's");
+    }
+    (valid && ctx.title.as_deref() != Some(title.as_str())).then_some(title)
+}
+
 async fn outcome(ctx: &RunContext, start: &str, result: &Value) -> Result<RunOutcome> {
     if result["is_error"] == true || result["subtype"].as_str().is_some_and(|s| s != "success") {
         let why = result["result"].as_str().or(result["subtype"].as_str()).unwrap_or("unknown error");
@@ -405,12 +415,14 @@ async fn outcome(ctx: &RunContext, start: &str, result: &Value) -> Result<RunOut
             body: summary,
             follow_ups: follow_ups(&answer),
             raise_grade: raise_grade(&answer),
+            pr_title: pr_title(ctx, &answer),
         },
         "request_changes" => RunOutcome::Verdict {
             kind: VerdictKind::RequestChanges,
             body: summary,
             follow_ups: Vec::new(),
             raise_grade: raise_grade(&answer),
+            pr_title: pr_title(ctx, &answer),
         },
         "needs_input" => {
             let question = answer["question"].as_str().filter(|q| !q.is_empty()).unwrap_or(&summary).to_string();

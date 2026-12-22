@@ -60,6 +60,7 @@ impl CoreTracker {
             reviewer,
             model: c.model.clone().map(ModelId),
             raise_grade: None,
+            pr_title: None,
         }))
     }
 

@@ -173,6 +173,7 @@ impl Agents {
             body: format!("{body} ({n})"),
             follow_ups: vec![],
             raise_grade: None,
+            pr_title: None,
         };
         let raised = RunOutcome::Verdict {
             kind: VerdictKind::Approve,
@@ -182,6 +183,7 @@ impl Agents {
                 grade: FactoryGrade::new(3).unwrap(),
                 reason: "riskier than it looks".into(),
             }),
+            pr_title: None,
         };
         match (role, roll) {
             (Role::Worker, None | Some(0..60)) => (changes, 2),

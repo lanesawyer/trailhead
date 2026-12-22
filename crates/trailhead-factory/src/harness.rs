@@ -99,6 +99,9 @@ pub struct Verdict {
     /// The reviewer found the change riskier than its grade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raise_grade: Option<RaiseGrade>,
+    /// The title the PR should have, when the reviewer found the one it has wrong.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_title: Option<String>,
 }
 
 /// A reviewer's call that a PR deserves a higher grade, and why.
@@ -125,6 +128,9 @@ pub enum RunOutcome {
         /// A higher grade for the PR than the one it was given, with the reason.
         #[serde(default)]
         raise_grade: Option<RaiseGrade>,
+        /// The title the PR should have, when the one it has is wrong.
+        #[serde(default)]
+        pr_title: Option<String>,
     },
     NeedsInput {
         question: String,

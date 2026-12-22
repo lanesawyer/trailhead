@@ -173,6 +173,7 @@ async fn lifecycle_over_iroh() {
             body: "Looks right.".into(),
             follow_ups: vec![],
             raise_grade: None,
+            pr_title: None,
         })
         .steps(1, 50_000),
     );
