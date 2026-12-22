@@ -79,6 +79,16 @@ fn plausible_host(h: &str) -> bool {
     !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
 }
 
+/// `path` and `query` on `upstream`, or `None` when the URL's path wouldn't be `path` as written. The policy reads the
+/// path as it came, and the URL parser changes some: it drops tabs and newlines before it resolves `..`, so `.<tab>.`
+/// would pass the policy and climb (TRAIL-1744).
+fn upstream_url(mut upstream: reqwest::Url, path: &str, query: Option<&str>) -> Option<reqwest::Url> {
+    let full = format!("{}{path}", upstream.path().trim_end_matches('/'));
+    upstream.set_path(&full);
+    upstream.set_query(query);
+    (upstream.path() == full).then_some(upstream)
+}
+
 impl Gateway {
     /// Answers one gateway API request. `head` is the request head, `rest` any bytes read past it.
     pub(super) async fn api(
@@ -125,6 +135,14 @@ impl Gateway {
         if let Err(why) = policy::check(provider, &labels, &req.method, &upstream_path) {
             return respond_with(client, 403, "text/plain", &why).await;
         }
+        let Ok(upstream) = reqwest::Url::parse(&conn.upstream) else {
+            tracing::warn!(provider = %conn.provider, id = %conn.id, "the connection's upstream isn't a URL");
+            return respond_with(client, 502, "text/plain", "the gateway's upstream for this connection is unusable")
+                .await;
+        };
+        let Some(url) = upstream_url(upstream, &upstream_path, query) else {
+            return respond_with(client, 403, "text/plain", "the path isn't allowed").await;
+        };
         // Discovery must name upload-pack; the upload-pack POST itself takes no query.
         let want_query = upstream_path.ends_with("/info/refs").then_some("service=git-upload-pack");
         if provider == "git" && query != want_query {
@@ -160,11 +178,6 @@ impl Gateway {
             return respond_with(client, 403, "text/plain", &why).await;
         }
 
-        let mut url = format!("{}{}", conn.upstream.trim_end_matches('/'), upstream_path);
-        if let Some(q) = query {
-            url.push('?');
-            url.push_str(q);
-        }
         self.forward(client, &conn, &req, url, body).await
     }
 
@@ -198,7 +211,7 @@ impl Gateway {
         client: &mut TcpStream,
         conn: &GatewayConnection,
         req: &ApiRequest,
-        url: String,
+        url: reqwest::Url,
         body: Vec<u8>,
     ) -> std::io::Result<()> {
         let Ok(method) = reqwest::Method::from_bytes(req.method.as_bytes()) else {
@@ -629,6 +642,23 @@ mod tests {
         assert!(seen.try_recv().is_err());
     }
 
+    #[test]
+    fn an_upstream_url_keeps_the_path_as_written_or_is_refused() {
+        let on = |base: &str, path: &str, query| {
+            upstream_url(reqwest::Url::parse(base).unwrap(), path, query).map(|u| u.to_string())
+        };
+        let api = "https://api.github.com";
+        for path in ["/repos/o/r/contents/a%20b.md", "/repos/o/r/contents/[slug].ts", "/repos/o/r/pulls/", "/a//b", "/"]
+        {
+            assert_eq!(on(api, path, None).as_deref(), Some(format!("{api}{path}").as_str()));
+        }
+        let query = Some("per_page=100&page=2");
+        assert_eq!(on("http://host/base/", "/x", query).as_deref(), Some("http://host/base/x?per_page=100&page=2"));
+        for path in ["/a/../b", "/a/.\t./b", "/a/.\n./b", "/a/%2\te%2\te/b", "/a\tb", "/a#b", "/a?b", "/a b", "/a\\b"] {
+            assert_eq!(on(api, path, None), None, "{path:?}");
+        }
+    }
+
     #[tokio::test]
     async fn applies_the_path_policy() {
         let (url, mut seen) = upstream().await;
@@ -668,6 +698,14 @@ mod tests {
             ("GET", "/user"),
             ("GET", "/repos/lane/trail/pulls/../../other/pulls"),
             ("GET", "/repos/lane/trail/pulls/%2e%2e/x"),
+            // The URL parser drops a tab or a newline before it resolves `..`, and ends the path at a `#`.
+            ("PATCH", "/repos/lane/trail/pulls/.\t./git/refs/heads/main"),
+            ("PATCH", "/repos/lane/trail/pulls/.\n./git/refs/heads/main"),
+            ("PATCH", "/repos/lane/trail/pulls/.\r./git/refs/heads/main"),
+            ("PATCH", "/repos/lane/trail/pulls/%2\te%2\te/git/refs/heads/main"),
+            ("POST", "/repos/lane/trail/pulls/.\t./git/refs"),
+            ("GET", "/repos/lane/trail/pulls/.\t./.\t./other/pulls"),
+            ("PATCH", "/repos/lane/trail/pulls/3#/files"),
         ] {
             let (status, why) = go(m, p).await;
             assert_eq!(status, 403, "{m} {p}");
@@ -700,6 +738,8 @@ mod tests {
             ("PUT", "/repos/lane/trail/pulls/3/merge"),
             ("PATCH", "/repos/lane/trail/pulls/3"),
             ("POST", "/repos/lane/trail/issues"),
+            ("POST", "/repos/lane/trail/issues/#/comments"),
+            ("POST", "/repos/lane/trail/issues/3/comments/.\t./.\t./.\t./merges"),
         ] {
             assert_eq!(go(m, p).await.0, 403, "{m} {p}");
         }
