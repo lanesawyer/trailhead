@@ -197,6 +197,8 @@ pub trait CodeHost: Send + Sync {
     async fn open_prs(&self, _repo: &Repo, _base: &str) -> Result<Vec<OpenPr>> {
         Ok(Vec::new())
     }
+    /// The branch of the PR's own repo its commits come from; `None` for a PR from a fork, whatever its branch is called.
+    async fn head_branch(&self, pr: &PrRef) -> Result<Option<String>>;
     /// The PR's current title, which a squash merge takes as its commit subject.
     async fn title(&self, pr: &PrRef) -> Result<String>;
     /// The files the PR changes, with how and by how many lines, for grading it. At most [`MAX_LISTED_FILES`]: a list

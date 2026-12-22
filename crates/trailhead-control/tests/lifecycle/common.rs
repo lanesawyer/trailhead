@@ -276,3 +276,22 @@ pub fn said(r: &Rig) -> Vec<String> {
         .map(|c| c.split("\n\nHistory:\n").next().unwrap_or(c).to_string())
         .collect()
 }
+
+/// An open PR in the factory's repo that no run of its made.
+pub async fn someone_elses_pr(r: &Rig) -> trailhead_factory::PrRef {
+    use trailhead_factory::CodeHost;
+    let repo = trailhead_factory::Repo { owner: "o".into(), name: "r".into() };
+    let commit = trailhead_factory::Commit {
+        message: "x".into(),
+        changes: vec![trailhead_factory::FileChange::new("a", Some(b"a".to_vec()))],
+        merges: vec![],
+    };
+    r.codehost.publish(&repo, "base", "lane/theirs", &[commit]).await.unwrap();
+    let new = trailhead_factory::NewPr {
+        branch: "lane/theirs".into(),
+        base: "main".into(),
+        title: "t".into(),
+        body: "b".into(),
+    };
+    r.codehost.open_pr(&repo, new).await.unwrap()
+}

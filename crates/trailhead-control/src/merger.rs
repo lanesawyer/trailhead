@@ -412,6 +412,10 @@ impl Factory {
         if codehost.ci(pr).await?.head != decision.head {
             return Ok(());
         }
+        // Asked here too, before anything is written to it: a worker can write its task's record itself.
+        if self.is_foreign(task, pr).await? {
+            return self.park_foreign(task, pr).await.map(drop);
+        }
         if codehost.behind(pr).await? {
             // An update asked for on this head is still queued: the head moves when it lands.
             let mut asked = 0;

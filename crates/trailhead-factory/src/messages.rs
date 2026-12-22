@@ -614,6 +614,15 @@ pub fn pr_closed_question(pr_url: &str) -> String {
     )
 }
 
+/// Why a task is parked when the PR its run reported isn't one the factory made for it.
+pub fn foreign_pr_question(pr_url: &str, repo: &str, branch: &str) -> String {
+    format!(
+        "The run reported {pr_url} as this task's PR, but it doesn't come from the branch `{branch}` of {repo}, the only \
+         one a run for this task may push. The factory won't review or merge it, and has taken it off the task. Look at \
+         what the run did before reopening the task, which starts a new run."
+    )
+}
+
 /// Why a task is parked when its PR was merged by hand before anyone approved the work.
 pub fn merged_unapproved_question(pr_url: &str) -> String {
     format!(

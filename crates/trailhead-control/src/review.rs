@@ -386,6 +386,26 @@ impl Factory {
         self.tracker.ask(key, question).await
     }
 
+    /// Whether `pr` is some other PR than the one the factory makes for `task`: a worker says which PR it opened, and
+    /// nothing else ties the two together (TRAIL-1768).
+    pub(crate) async fn is_foreign(&self, task: &Task, pr: &PrRef) -> Result<bool> {
+        let Some(codehost) = &self.codehost else { return Ok(false) };
+        if pr.repo != self.config.repo.repo() {
+            return Ok(true);
+        }
+        Ok(codehost.head_branch(pr).await?.as_deref() != Some(&Self::branch(task)))
+    }
+
+    /// Parks a task whose PR [`Factory::is_foreign`], and takes the PR off it, so that nothing acts on it again.
+    pub(crate) async fn park_foreign(&self, task: &Task, pr: &PrRef) -> Result<Outcome> {
+        tracing::error!(task = %task.key, pr = %pr.url, "the PR reported for the task isn't from its branch; parking");
+        self.forget_merge_path(&task.key);
+        let repo = self.config.repo.repo().slug();
+        self.park_in_place(&task.key, &messages::foreign_pr_question(&pr.url, &repo, &Self::branch(task))).await?;
+        self.tracker.report(&task.key, RunPatch { pr: Patch::Clear, ..RunPatch::default() }).await?;
+        Ok(Outcome::Parked { reason: format!("{} isn't the task's own PR", pr.url) })
+    }
+
     /// A review asked for changes: the task stays in review, now with changes requested, and has the review in its
     /// metadata, so the next run starts a fresh sandbox from the PR branch and is told what to fix. The task is parked
     /// instead once `round` reviews have asked for changes, which is when a human should look. Reconcile finishes this

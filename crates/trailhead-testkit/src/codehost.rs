@@ -537,6 +537,11 @@ impl CodeHost for FakeCodeHost {
         })
     }
 
+    async fn head_branch(&self, pr: &PrRef) -> Result<Option<String>> {
+        self.count("head_branch");
+        self.find(pr, |p, _| Some(p.spec.branch.clone()))
+    }
+
     async fn title(&self, pr: &PrRef) -> Result<String> {
         self.count("title");
         self.find(pr, |p, _| p.spec.title.clone())

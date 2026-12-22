@@ -297,8 +297,9 @@ async fn get_pull(
             // GitHub's shape: the refs and the head commit, next to what the test set.
             let mut pr = pr.clone();
             let branch = pr["head"].as_str().unwrap_or_default().to_string();
-            pr["head"] = json!({ "ref": branch, "sha": g.refs.get(&branch) });
-            pr["base"] = json!({ "ref": "main" });
+            let from = pr["fork"].as_u64().unwrap_or(1);
+            pr["head"] = json!({ "ref": branch, "sha": g.refs.get(&branch), "repo": { "id": from } });
+            pr["base"] = json!({ "ref": "main", "repo": { "id": 1 } });
             etagged(&mut g, &headers, pr)
         }
         None => not_found(),
@@ -757,6 +758,11 @@ async fn pr_state_tells_open_from_merged_from_closed() {
     // Closed without merging: GitHub says `closed` and `merged: false`.
     git.lock().unwrap().prs[2]["state"] = json!("closed");
     assert_eq!(gh.pr_state(&prs[2]).await.unwrap(), PrState::Closed);
+
+    // A fork's branch isn't the repo's, whatever it is called.
+    assert_eq!(gh.head_branch(&prs[0]).await.unwrap().as_deref(), Some("factory/trail-1"));
+    git.lock().unwrap().prs[0]["fork"] = json!(2);
+    assert_eq!(gh.head_branch(&prs[0]).await.unwrap(), None);
 
     let gone = PrRef { number: 99, ..prs[0].clone() };
     assert!(matches!(gh.pr_state(&gone).await, Err(Error::NotFound(_))));

@@ -139,6 +139,9 @@ impl CodeHost for GatewayCodeHost {
     async fn open_prs(&self, repo: &Repo, base: &str) -> Result<Vec<OpenPr>> {
         self.host().await?.open_prs(repo, base).await
     }
+    async fn head_branch(&self, pr: &PrRef) -> Result<Option<String>> {
+        self.host().await?.head_branch(pr).await
+    }
     async fn title(&self, pr: &PrRef) -> Result<String> {
         self.host().await?.title(pr).await
     }

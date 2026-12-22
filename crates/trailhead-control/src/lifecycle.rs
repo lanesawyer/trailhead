@@ -375,6 +375,14 @@ impl Factory {
                 if let Err(e) = self.tracker.revoke_sub_agent(name).await {
                     tracing::warn!(task = %task.key, error = %e, "couldn't revoke the worker's sub-agent; its token will expire");
                 }
+                // A host that can't say doesn't stop the review: the merger asks again before it merges.
+                let foreign = self.is_foreign(task, &pr).await.unwrap_or_else(|e| {
+                    tracing::warn!(task = %task.key, error = %e, "couldn't check whose PR the run reported");
+                    false
+                });
+                if foreign {
+                    return self.park_foreign(task, &pr).await;
+                }
                 if self.conflicts_on_publish(task, &pr).await {
                     return match self.rework_conflict(task, &pr, attempt).await {
                         Ok(()) => Ok(Outcome::Conflicted { pr }),

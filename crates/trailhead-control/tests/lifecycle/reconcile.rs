@@ -165,6 +165,25 @@ async fn reconcile_reattaches_to_a_run_still_going_and_counts_all_its_spend() {
 }
 
 #[tokio::test]
+async fn a_run_that_reports_someone_elses_pr_is_parked_and_the_pr_not_reviewed() {
+    let mut r = rig();
+    r.factory = r.factory.with_codehost(Arc::new(r.codehost.clone()));
+    let key = going(&r, Usd::ZERO, 120).await;
+    let other = someone_elses_pr(&r).await;
+    let report = trailhead_factory::RunReport {
+        result: trailhead_factory::RunResult::PrOpened(other.clone()),
+        checks: vec![],
+        usage: Default::default(),
+    };
+    r.daemon.ongoing("trail-1-a1", vec![], report);
+    r.factory.reconcile().await.unwrap();
+    let task = r.tracker.task(&key);
+    assert_eq!((task.status, task.run.pr, task.run.reviewed), (Status::NeedsInput, None, None));
+    let asked = r.tracker.comments(&key).into_iter().find(|c| c.kind == "question").expect("a question").body;
+    assert!(asked.contains(&other.url) && asked.contains("factory/trail-1"), "{asked}");
+}
+
+#[tokio::test]
 async fn reconcile_does_not_reattach_to_a_run_whose_report_was_already_counted() {
     let r = rig();
     let key = going(&r, Usd::dollars(0.5), 120).await;

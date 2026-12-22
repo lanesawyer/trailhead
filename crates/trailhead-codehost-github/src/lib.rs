@@ -788,6 +788,14 @@ impl CodeHost for GitHub {
         })
     }
 
+    async fn head_branch(&self, pr: &PrRef) -> Result<Option<String>> {
+        let path = format!("{}/pulls/{}", Self::repo_path(&pr.repo), pr.number);
+        let p = self.call_cached(self.request(Method::GET, &path)).await?;
+        // By id: `pr.repo` may be spelled in another case, or by a name from before a rename.
+        let same_repo = p["head"]["repo"]["id"].is_u64() && p["head"]["repo"]["id"] == p["base"]["repo"]["id"];
+        Ok(p["head"]["ref"].as_str().filter(|_| same_repo).map(str::to_string))
+    }
+
     async fn title(&self, pr: &PrRef) -> Result<String> {
         let path = format!("{}/pulls/{}", Self::repo_path(&pr.repo), pr.number);
         let p = self.call_cached(self.request(Method::GET, &path)).await?;

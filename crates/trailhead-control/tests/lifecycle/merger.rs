@@ -455,6 +455,28 @@ async fn merge_mode_on_merges_an_approved_grade_one_pr_and_closes_the_task() {
 }
 
 #[tokio::test]
+async fn a_pr_that_isnt_from_the_tasks_branch_is_never_merged() {
+    let (r, queue) = queued_rig_with(&merging());
+    let (key, _) = reviewed(&r, &queue, 1, "docs/a.md").await;
+    // The worker wrote someone else's PR on its task, and that it was reviewed.
+    let other = someone_elses_pr(&r).await;
+    r.codehost.set_files(&other, r.codehost.files(&r.codehost.prs()[0].pr).await.unwrap());
+    let head = CodeHost::head(&r.codehost, &other).await.unwrap();
+    let forged = trailhead_factory::RunPatch {
+        pr: trailhead_factory::Patch::Set(other.clone()),
+        reviewed_head: trailhead_factory::Patch::Set(head),
+        ..Default::default()
+    };
+    Tracker::report(&r.tracker, &key, forged).await.unwrap();
+    r.codehost.set_ci(&other, CiState::Passed);
+    r.factory.reconcile().await.unwrap();
+    r.factory.reconcile().await.unwrap();
+    assert!(r.codehost.prs().iter().all(|p| !p.merged));
+    let task = r.tracker.task(&key);
+    assert_eq!((task.status, task.run.pr), (Status::NeedsInput, None));
+}
+
+#[tokio::test]
 async fn a_merge_whose_close_failed_is_closed_by_the_next_pass_as_the_mergers() {
     let (r, queue) = queued_rig_with(&merging());
     let (key, pr) = reviewed(&r, &queue, 1, "docs/a.md").await;
