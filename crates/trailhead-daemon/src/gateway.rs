@@ -615,8 +615,17 @@ fn split_authority(a: &str, default_port: Option<u16>) -> Result<(String, u16), 
     Ok((host.to_string(), port))
 }
 
+/// Whether RFC 9110 §5.6.2 allows the byte in a token, such as a header's name.
+fn is_tchar(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
+}
+
 fn parse_head(head: &[u8]) -> Result<Request, &'static str> {
     let text = std::str::from_utf8(head).map_err(|_| "request head isn't UTF-8")?;
+    // RFC 9112 §2.2 lets a recipient end a line at a bare LF, so one passed on could be read as another header.
+    if text.split("\r\n").any(|l| l.contains(|c: char| c.is_ascii_control() && c != '\t')) {
+        return Err("control character in the request head");
+    }
     let mut lines = text.split("\r\n");
     let line = lines.next().ok_or("empty request")?;
     let mut parts = line.split(' ');
@@ -651,10 +660,10 @@ fn parse_head(head: &[u8]) -> Result<Request, &'static str> {
             break;
         }
         let (name, value) = l.split_once(':').ok_or("bad header")?;
-        // RFC 9112 §5.1: whitespace before the colon (or a line starting with it, an obsolete
-        // fold) is rejected, so the upstream can't read a line differently from the gateway.
-        if name.is_empty() || name.contains([' ', '\t']) {
-            return Err("whitespace in header name");
+        // Whitespace before the colon (or a line starting with it, an obsolete fold) included (RFC 9112 §5.1), so the
+        // upstream can't read a line differently from the gateway.
+        if name.is_empty() || !name.bytes().all(is_tchar) {
+            return Err("header name isn't a token");
         }
         let name = name.to_ascii_lowercase();
         if name == "content-length" || name == "transfer-encoding" {
@@ -840,6 +849,19 @@ mod tests {
         }
         assert!(parse_head(b"GET /relative HTTP/1.1\r\n\r\n").is_err());
         assert!(parse_head(b"nonsense\r\n\r\n").is_err());
+        for bad in [
+            "GET http://a/ HTTP/1.1\r\nX: a\nContent-Length: 5\r\n\r\n",
+            "GET http://a/ HTTP/1.1\r\nX: a\rContent-Length: 5\r\n\r\n",
+            "GET http://a/\nX: HTTP/1.1\r\n\r\n",
+            "CONNECT a:443\n HTTP/1.1\r\n\r\n",
+            "GET http://a/ HTTP/1.1\r\nX: a\0b\r\n\r\n",
+            "GET http://a/ HTTP/1.1\r\nX\u{b}: a\r\n\r\n",
+            "GET http://a/ HTTP/1.1\r\nX(y): a\r\n\r\n",
+            "GET http://a/ HTTP/1.1\r\nX\u{e9}: a\r\n\r\n",
+        ] {
+            assert!(parse_head(bad.as_bytes()).is_err(), "{bad:?}");
+        }
+        assert!(parse_head(b"GET http://a/ HTTP/1.1\r\nX-Odd!#$%&'*+-.^_`|~1: a\tb\r\n\r\n").is_ok());
         for bad in ["X-Foo : bar", "X-Foo\t: bar", " X-Foo: bar", "Content-Length : 1", "Host : a"] {
             let req = format!("GET http://a/ HTTP/1.1\r\n{bad}\r\n\r\n");
             assert!(parse_head(req.as_bytes()).is_err(), "{bad}");
