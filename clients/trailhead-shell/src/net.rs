@@ -279,13 +279,20 @@ impl NetConfig {
         self.config_dir.join("endpoint.key")
     }
 
+    /// Not `target`, its name until TRAIL-1728: on a Mac this directory is also the builder's, whose `target` is cargo's.
     fn target_file(&self) -> PathBuf {
+        self.config_dir.join("server")
+    }
+
+    fn old_target_file(&self) -> PathBuf {
         self.config_dir.join("target")
     }
 
     /// The control plane dialed last time, if any.
     pub fn saved_target(&self) -> Option<String> {
-        let text = std::fs::read_to_string(self.target_file()).ok()?;
+        let text =
+            std::fs::read_to_string(self.target_file()).or_else(|_| std::fs::read_to_string(self.old_target_file()));
+        let text = text.ok()?;
         Some(text.trim().to_string()).filter(|t| !t.is_empty())
     }
 
@@ -662,6 +669,10 @@ impl Net {
     fn disconnect(&mut self) {
         self.drop_target();
         self.release_probe();
+        let old = self.config.old_target_file();
+        if old.is_file() {
+            let _ = std::fs::remove_file(old);
+        }
         if let Err(e) = std::fs::remove_file(self.config.target_file())
             && e.kind() != std::io::ErrorKind::NotFound
         {
@@ -1039,6 +1050,27 @@ mod tests {
         let mut net = Net::new(config, endpoint, reqwest::Client::new(), events, reports, jobs);
         net.target = Some(Target { id: net.endpoint.id(), api, _tunnel: None });
         (net, rx)
+    }
+
+    #[tokio::test]
+    async fn the_server_is_remembered_beside_the_builders_target_directory_and_read_from_the_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut net, _rx) = net_for(dir.path(), ([127, 0, 0, 1], 1).into()).await;
+        let config = net.config.clone();
+        let old = config.old_target_file();
+        std::fs::create_dir_all(&config.config_dir).unwrap();
+        std::fs::write(&old, "before\n").unwrap();
+        assert_eq!(config.saved_target().as_deref(), Some("before"));
+        std::fs::write(config.target_file(), "after\n").unwrap();
+        assert_eq!(config.saved_target().as_deref(), Some("after"));
+        net.disconnect();
+        assert_eq!(config.saved_target(), None, "forgotten under both names");
+
+        std::fs::create_dir_all(old.join("release")).unwrap();
+        std::fs::write(config.target_file(), "after\n").unwrap();
+        assert_eq!(config.saved_target().as_deref(), Some("after"));
+        net.disconnect();
+        assert!(old.join("release").is_dir(), "the builder's directory is left alone");
     }
 
     #[tokio::test]
