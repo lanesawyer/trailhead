@@ -29,7 +29,7 @@ mod stream;
 pub use prompt::{DIFF_CAP, planner_prompt, prompt, schema};
 
 use git::{changes_since, git_head};
-use stream::Stream;
+use stream::{Counted, Stream};
 
 /// The `adapter` name profiles use for this harness.
 pub const NAME: &str = "claude-code";
@@ -142,7 +142,8 @@ impl ClaudeCode {
         }
         let mut stream = Stream::new(ctx.model.clone(), ctx.max_steps);
         let mut ended = None;
-        if let Some(id) = kept_session(&files.session).await {
+        if let Some((id, counted)) = kept_session(&files.session).await {
+            stream.counted = counted;
             let next = planner_prompt(&ctx, &plan, true);
             match self.converse(&ctx, next, Some(id.clone()), &mut stream, &events).await? {
                 Invocation::Result(result) if !session_gone(&result) => ended = Some(Invocation::Result(result)),
@@ -151,6 +152,7 @@ impl ClaudeCode {
                     tracing::info!(session = %id, ended = ?gone, "the planner's session couldn't be resumed; starting a new one");
                     stream.result = None;
                     stream.session_id = None;
+                    stream.counted = Some(Counted::new());
                 }
             }
         }
@@ -159,7 +161,7 @@ impl ClaudeCode {
             None => self.converse(&ctx, planner_prompt(&ctx, &plan, false), None, &mut stream, &events).await?,
         };
         if let Some(id) = &stream.session_id
-            && let Err(e) = tokio::fs::write(&files.session, id).await
+            && let Err(e) = tokio::fs::write(&files.session, session_file(id, stream.counted.as_ref())).await
         {
             tracing::warn!(error = %e, "couldn't keep the planner's session; the next turn starts a new one");
         }
@@ -286,10 +288,20 @@ fn step_limit(ctx: &RunContext) -> RunOutcome {
     RunOutcome::Failed { reason: format!("hit the step limit of {}", ctx.max_steps) }
 }
 
-/// The session id the last planner turn kept, if it kept one.
-async fn kept_session(path: &Path) -> Option<String> {
-    let id = tokio::fs::read_to_string(path).await.ok()?;
-    Some(id.trim().to_string()).filter(|id| !id.is_empty())
+/// What a planner turn keeps for the next: its session's id, and on a second line the usage counted for it so far.
+fn session_file(id: &str, counted: Option<&Counted>) -> String {
+    match counted.and_then(|c| serde_json::to_string(c).ok()) {
+        Some(counted) => format!("{id}\n{counted}"),
+        None => id.to_string(),
+    }
+}
+
+/// The session the last planner turn kept, if it kept one, and the usage already counted for it, if it said.
+async fn kept_session(path: &Path) -> Option<(String, Option<Counted>)> {
+    let kept = tokio::fs::read_to_string(path).await.ok()?;
+    let mut lines = kept.trim().lines();
+    let id = lines.next()?.trim().to_string();
+    Some((id, lines.next().and_then(|c| serde_json::from_str(c).ok())))
 }
 
 /// Whether Claude Code refused to resume because it no longer has the session.

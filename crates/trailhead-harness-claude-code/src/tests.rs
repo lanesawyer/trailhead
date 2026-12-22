@@ -28,6 +28,31 @@ fn an_unknown_window_is_flagged_once_and_known_ones_never() {
     assert!(first_unknown_window("another_test_window"));
 }
 
+/// The totals in a result are the whole session's, so a resumed one counts only what is new.
+#[test]
+fn a_resumed_sessions_earlier_usage_is_not_counted_again() {
+    let result = |output: u64| json!({"type": "result", "modelUsage": {"claude-opus-5-6": {"outputTokens": output}}});
+    let output = |events: Vec<RunEvent>| {
+        let of = events.into_iter().map(|e| match e {
+            RunEvent::Usage { usage, .. } => usage.output_tokens,
+            e => panic!("{e:?}"),
+        });
+        of.sum::<u64>()
+    };
+    let mut first = Stream::new(ModelId("opus".into()), 0);
+    assert_eq!(output(first.read(&result(100))), 100);
+    assert_eq!(output(first.read(&result(130))), 30, "a session can end in more than one result");
+
+    let mut next = Stream::new(ModelId("opus".into()), 0);
+    next.counted = first.counted.clone();
+    assert_eq!(output(next.read(&result(200))), 70);
+
+    let mut unknown = Stream::new(ModelId("opus".into()), 0);
+    unknown.counted = None;
+    assert_eq!(output(unknown.read(&result(200))), 0, "how much of it is this run's isn't known");
+    assert_eq!(output(unknown.read(&result(250))), 50, "but what follows is");
+}
+
 #[test]
 fn a_tool_result_ends_the_tool_call() {
     let mut stream = Stream::new(ModelId("sonnet".into()), 0);

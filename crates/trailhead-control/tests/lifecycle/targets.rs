@@ -27,6 +27,7 @@ priority = 2
 struct Side {
     compute: FakeCompute,
     harness: Arc<ScriptedHarness>,
+    daemon: Arc<LocalDaemon>,
 }
 
 struct Two {
@@ -65,10 +66,10 @@ fn two_capped_at(repo_max: usize, targets: &str, spend_file: Option<std::path::P
         placed.push(Placed {
             target: Target::default().listed(&spec),
             compute: Arc::new(compute.clone()),
-            daemon,
+            daemon: daemon.clone(),
             provider: Arc::new(FakeProvider::new(1)),
         });
-        sides.push(Side { compute, harness });
+        sides.push(Side { compute, harness, daemon });
     }
     let mut factory =
         Factory::with_targets(config, placed, Arc::new(tracker.clone()), Host::new(&HostConfig::default()));
@@ -333,6 +334,20 @@ async fn a_target_under_its_cap_or_with_yesterdays_spend_still_takes_runs() {
         t.factory.tick().await.unwrap();
         assert_eq!(ran(&t.cloud, Role::Worker), vec![second.0.clone()]);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_followed_again_after_a_restart_counts_toward_the_daily_cap() {
+    let t = two_with(CAPPED, None);
+    let key = going_on_target(&t, &t.cloud.compute, "cloud", "trailhead-cloud-w1").await;
+    t.cloud.daemon.ongoing_hung(&run_name(&key, 1), vec![]);
+    let done = t.factory.reconcile().await.unwrap();
+    assert_eq!(done.reattached, vec![key.0.clone()]);
+    assert_eq!(t.tracker.task(&key).status, Status::NeedsInput, "it ran out its minutes");
+    t.factory.tick().await.unwrap();
+    let board = t.factory.status().snapshot().targets;
+    assert_eq!(board[0].target, "cloud");
+    assert!(board[0].spent > Usd::ZERO, "{board:?}");
 }
 
 #[tokio::test]

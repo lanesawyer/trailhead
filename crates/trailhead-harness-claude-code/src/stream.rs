@@ -1,7 +1,7 @@
 //! Claude Code's `stream-json` output, read a line at a time into the run's events: steps, tool calls, usage and
 //! the subscription's usage windows.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::Value;
 use trailhead_factory::{ModelId, RunEvent, Usage};
@@ -14,11 +14,25 @@ pub(crate) struct Stream {
     pub(crate) seen: HashSet<String>,
     pub(crate) result: Option<Value>,
     pub(crate) session_id: Option<String>,
+    /// The session's usage counted so far, by model. `None` for a session begun by an earlier run that didn't keep its
+    /// count: how much of the session's total is this run's can't be told then.
+    pub(crate) counted: Option<Counted>,
 }
+
+/// Usage by model, as [`model_name`] writes it.
+pub(crate) type Counted = BTreeMap<String, Usage>;
 
 impl Stream {
     pub(crate) fn new(model: ModelId, max_steps: u32) -> Stream {
-        Stream { model, max_steps, steps: 0, seen: HashSet::new(), result: None, session_id: None }
+        Stream {
+            model,
+            max_steps,
+            steps: 0,
+            seen: HashSet::new(),
+            result: None,
+            session_id: None,
+            counted: Some(Counted::new()),
+        }
     }
 
     pub(crate) fn over_limit(&self) -> bool {
@@ -41,7 +55,11 @@ impl Stream {
                     self.steps += 1;
                     out.push(RunEvent::StepStarted { step: self.steps });
                     let model = m["model"].as_str().map(|s| ModelId(s.into())).unwrap_or_else(|| self.model.clone());
-                    out.push(RunEvent::Usage { model, usage: usage(&m["usage"]) });
+                    let usage = usage(&m["usage"]);
+                    if let Some(counted) = &mut self.counted {
+                        *counted.entry(model_name(&model.0).into()).or_default() += usage;
+                    }
+                    out.push(RunEvent::Usage { model, usage });
                 }
                 for block in m["content"].as_array().into_iter().flatten() {
                     if block["type"] == "tool_use" {
@@ -58,11 +76,60 @@ impl Stream {
                     }
                 }
             }
-            Some("result") => self.result = Some(msg.clone()),
+            Some("result") => {
+                out.extend(self.uncounted(&msg["modelUsage"]));
+                self.result = Some(msg.clone());
+            }
             Some("rate_limit_event") => out.extend(quota(&msg["rate_limit_info"])),
             _ => {}
         }
         out
+    }
+
+    /// What the session used beyond what its messages said. A message is written out before its response is over, so
+    /// the output tokens it reports are only the first few; the result has the session's true totals, sub-agents
+    /// included, counted from the session's start even when it was resumed.
+    fn uncounted(&mut self, totals: &Value) -> Vec<RunEvent> {
+        let Some(totals) = totals.as_object() else { return Vec::new() };
+        let mut total = Counted::new();
+        for (model, u) in totals {
+            let n = |k: &str| u[k].as_u64().unwrap_or(0);
+            *total.entry(model_name(model).into()).or_default() += Usage {
+                input_tokens: n("inputTokens"),
+                output_tokens: n("outputTokens"),
+                cache_read_tokens: n("cacheReadInputTokens"),
+                cache_write_tokens: n("cacheCreationInputTokens"),
+            };
+        }
+        let Some(counted) = &mut self.counted else {
+            self.counted = Some(total);
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (model, total) in total {
+            let counted = counted.entry(model.clone()).or_default();
+            let more = Usage {
+                input_tokens: total.input_tokens.saturating_sub(counted.input_tokens),
+                output_tokens: total.output_tokens.saturating_sub(counted.output_tokens),
+                cache_read_tokens: total.cache_read_tokens.saturating_sub(counted.cache_read_tokens),
+                cache_write_tokens: total.cache_write_tokens.saturating_sub(counted.cache_write_tokens),
+            };
+            if more != Usage::default() {
+                *counted += more;
+                out.push(RunEvent::Usage { model: ModelId(model), usage: more });
+            }
+        }
+        out
+    }
+}
+
+/// A model's id without its context window (`[1m]`) or date, which the result's totals and the messages don't always
+/// agree on.
+fn model_name(id: &str) -> &str {
+    let id = id.split('[').next().unwrap_or(id);
+    match id.rsplit_once('-') {
+        Some((name, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => id,
     }
 }
 

@@ -25,7 +25,7 @@ worker)
   echo 'v2' > README.md
   rm old.txt
   asst m2 '{"type":"tool_use","id":"t2","name":"Edit","input":{}}'
-  echo '{"type":"result","subtype":"success","is_error":false,"result":"done","structured_output":{"outcome":"done","summary":"Adds hi().","title":"feat(core): add a greeting"}}'
+  echo '{"type":"result","subtype":"success","is_error":false,"result":"done","structured_output":{"outcome":"done","summary":"Adds hi().","title":"feat(core): add a greeting"},"modelUsage":{"claude-sonnet-x[1m]":{"inputTokens":200,"outputTokens":900,"cacheReadInputTokens":10,"cacheCreationInputTokens":2},"claude-haiku-x-20261001":{"inputTokens":7,"outputTokens":3}}}'
   ;;
 review)
   asst r1 '{"type":"text","text":"Reviewing."}'
@@ -232,7 +232,9 @@ async fn planner_turns_keep_their_session() {
     let RunOutcome::PlanTurn(turn) = out else { panic!("{out:?}") };
     assert_eq!(turn.message, "Which colours?");
     assert_eq!(turn.tasks.unwrap()[0].why, "one app");
-    assert_eq!(std::fs::read_to_string(&files.session).unwrap(), "s1", "the session is kept for the next turn");
+    let kept = std::fs::read_to_string(&files.session).unwrap();
+    assert_eq!(kept.lines().next(), Some("s1"), "the session is kept for the next turn");
+    assert!(kept.contains("claude-sonnet-x"), "with what it has used so far: {kept}");
     let log = std::fs::read_to_string(&r.log).unwrap();
     assert!(!log.contains("--resume") && !log.contains("--json-schema"), "{log}");
     assert!(log.contains(&format!("TURN={}", files.turn.display())), "the turn's path is in the environment");
@@ -260,7 +262,8 @@ async fn planner_turns_keep_their_session() {
     assert!(matches!(&out, RunOutcome::PlanTurn(t) if t.message == "Which colours?"), "a new session: {out:?}");
     let log = std::fs::read_to_string(&r.log).unwrap();
     assert!(!log.contains("--resume") && log.contains("You are planning"), "with the whole prompt: {log}");
-    assert_eq!(std::fs::read_to_string(&files.session).unwrap(), "s1", "and the new session is kept");
+    let kept = std::fs::read_to_string(&files.session).unwrap();
+    assert_eq!(kept.lines().next(), Some("s1"), "and the new session is kept");
 }
 
 async fn a_planner_without_a_turn_file_fails() {
@@ -305,14 +308,15 @@ async fn worker_changes_are_collected() {
         ],
         "both windows from Claude Code's rate_limit_event"
     );
-    let usage: u64 = events
-        .iter()
-        .filter_map(|e| match e {
-            RunEvent::Usage { usage, .. } => Some(usage.input_tokens),
+    let used = |name: &str| {
+        let of = events.iter().filter_map(|e| match e {
+            RunEvent::Usage { usage, model } if model.0 == name => Some((usage.input_tokens, usage.output_tokens)),
             _ => None,
-        })
-        .sum();
-    assert_eq!(usage, 200, "usage counted once per response");
+        });
+        of.fold((0, 0), |sum, u| (sum.0 + u.0, sum.1 + u.1))
+    };
+    assert_eq!(used("claude-sonnet-x"), (200, 900), "once per response, and the output its messages left out");
+    assert_eq!(used("claude-haiku-x"), (7, 3), "and a model no message named");
     let tools: Vec<_> = events
         .iter()
         .filter_map(|e| match e {

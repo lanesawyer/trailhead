@@ -142,17 +142,16 @@ impl Factory {
         round: &Round,
         sub: &Arc<dyn Tracker>,
         grade: Option<PrGrade>,
-        run: Result<Run>,
+        run: Run,
     ) -> Result<Finished> {
         let attempt = round.attempt;
         let run = match run {
-            Ok(Run::Lost(e, spend)) => {
+            Run::Lost(e, spend) => {
                 self.record_lost_spend(sub, &task.key, spend).await;
                 return Err(self.review_infra_failed(task, round, e, false).await);
             }
-            Ok(Run::Report(report, spend)) => Finished::Report(report, spend),
-            Ok(Run::Breach(reason, spend)) => Finished::Breach(reason, spend),
-            Err(e) => return Err(self.review_infra_failed(task, round, e, false).await),
+            Run::Report(report, spend) => Finished::Report(report, spend),
+            Run::Breach(reason, spend) => Finished::Breach(reason, spend),
         };
         // The raise is recorded before the review is: once an attempt is marked reviewed nothing asks for its verdict
         // again, and the gates would merge it at the grade it had (TRAIL-1746).

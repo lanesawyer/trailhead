@@ -167,7 +167,7 @@ impl Factory {
         let prior = task.run.spend.unwrap_or_default();
         let run =
             self.run_metered(&sandbox, Begin::Start(Box::new(req)), &task.key, &profile, prior, Duration::ZERO).await;
-        self.conclude(task, &sandbox, &name, attempt, run, Some(place)).await
+        self.conclude(task, &sandbox, &name, attempt, run, place).await
     }
 
     /// The run's sub-agent, named `name`, and its token. A name a run whose give-back didn't land already used is
@@ -216,8 +216,9 @@ impl Factory {
             .started
             .map_or(Duration::ZERO, |t| Duration::from_secs(u64::try_from(unix_now() - t).unwrap_or(0)));
         tracing::info!(task = %task.key, run = %name, sandbox = %sandbox.name, ?elapsed, "reattaching to a run in flight");
+        let place = self.hold(&task.key, Role::Worker, self.target_of(sandbox));
         let run = self.run_metered(sandbox, Begin::Attach(name.clone()), &task.key, &profile, prior, elapsed).await;
-        self.conclude(task, sandbox, &name, attempt, run, None).await
+        self.conclude(task, sandbox, &name, attempt, run, place).await
     }
 
     /// Cuts a breached sandbox off, saying what became of it. One that can't be cut off is destroyed: a parked
@@ -310,28 +311,23 @@ impl Factory {
         sandbox: &Sandbox,
         name: &str,
         attempt: u32,
-        run: Result<Run>,
-        place: Option<Placement>,
+        run: Run,
+        place: Placement,
     ) -> Result<Outcome> {
         // The run reports as its own sub-agent, which holds the claim.
         let sub = &self.tracker.sub_agent(name);
-        let run = match run {
-            Ok(run) => run,
-            Err(Error::Cancelled) => {
+        // When the agent ended the run, its attempt counts. Errors go to reconcile as before, except after the agent's
+        // own API trouble, which gives the attempt back (TRAIL-172). A breach is the agent's doing too.
+        let (report, spend) = match run {
+            Run::Breach(reason, spend) => return self.conclude_breach(task, sub, sandbox, name, reason, spend).await,
+            Run::Report(report, spend) => (report, spend),
+            Run::Lost(Error::Cancelled, spend) => {
                 // A stop on purpose cancelled the run; the next boot's reconcile requeues it without a strike.
-                self.give_back_attempt(task, sub).await;
+                self.give_back_attempt(task, sub, spend).await;
                 return Err(Error::Cancelled);
             }
             // The daemon was lost without reattaching, or the like: the agent didn't give up, so the attempt is
             // given back (TRAIL-172).
-            Err(e) => return Err(self.infra_failed(task, sub, name, e, Patch::Keep).await),
-        };
-
-        // From here the agent has ended the run, so its attempt counts. Errors go to reconcile as before, except after
-        // the agent's own API trouble, which gives the attempt back (TRAIL-172). A breach is the agent's doing too.
-        let (report, spend) = match run {
-            Run::Breach(reason, spend) => return self.conclude_breach(task, sub, sandbox, name, reason, spend).await,
-            Run::Report(report, spend) => (report, spend),
             Run::Lost(e, spend) => {
                 self.record_lost_spend(sub, &task.key, spend).await;
                 return Err(self.infra_failed(task, sub, name, e, Patch::Keep).await);
@@ -589,10 +585,11 @@ impl Factory {
         error
     }
 
-    /// Restores the attempt count the task had before this run took the next number, reporting as the run's
-    /// sub-agent, which holds the claim.
-    async fn give_back_attempt(&self, task: &Task, sub: &Arc<dyn Tracker>) {
+    /// Restores the attempt count the task had before this run took the next number and records what it cost, reporting
+    /// as the run's sub-agent, which holds the claim.
+    async fn give_back_attempt(&self, task: &Task, sub: &Arc<dyn Tracker>, spend: Usd) {
         let update = RunPatch {
+            spend: Patch::Set(spend),
             attempt: Patch::Set(task.run.attempt.unwrap_or(0)),
             retries: Patch::Set(task.run.retries.unwrap_or(0) + 1),
             ..RunPatch::default()
@@ -630,7 +627,7 @@ impl Factory {
         profile: &Profile,
         prior: Usd,
         elapsed: Duration,
-    ) -> Result<Run> {
+    ) -> Run {
         let limit = profile.budget.usd();
         let max_steps = profile.budget.steps;
         let deadline =
@@ -722,24 +719,26 @@ impl Factory {
             }
         };
         while let Ok(ev) = rx.try_recv() {
-            on_event(ev, &mut spent);
+            let over = on_event(ev, &mut spent);
+            breach = breach.or(over);
         }
         let total = prior + spent;
         match (result, breach) {
+            // The step finished before the cancel landed; its result stands.
+            (Ok(report), _) => Run::Report(report, total),
             // The agent's silence says nothing about the task (TRAIL-173), so it's handled as an infrastructure
             // failure: the attempt is given back.
-            (Err(Error::Cancelled), Some(reason)) if stalled => {
+            (Err(_), Some(reason)) if stalled => {
                 // A daemon that ignored the cancel keeps running the agent, so it loses its access as a breach would.
                 if grace_fired && let Err(e) = self.cut_off(sandbox).await {
                     tracing::warn!(sandbox = %sandbox.name, error = %e, "couldn't cut off a stalled sandbox");
                 }
-                Ok(Run::Lost(Error::Other(reason), total))
+                Run::Lost(Error::Other(reason), total)
             }
-            (Err(Error::Cancelled), Some(reason)) => Ok(Run::Breach(reason, total)),
-            // The step finished before the cancel landed; its result stands.
-            (Ok(report), _) => Ok(Run::Report(report, total)),
-            (Err(Error::Cancelled), None) => Err(Error::Cancelled),
-            (Err(e), _) => Ok(Run::Lost(e, total)),
+            // However the run then ended: a daemon lost while it was stopping doesn't undo the breach, which would
+            // give the attempt back and let the task spend its budget over again.
+            (Err(_), Some(reason)) => Run::Breach(reason, total),
+            (Err(e), None) => Run::Lost(e, total),
         }
     }
 
@@ -861,7 +860,8 @@ pub(crate) enum Begin {
 pub(crate) enum Run {
     Report(RunReport, Usd),
     Breach(String, Usd),
-    /// The run failed on the infrastructure (a stall, a lost daemon), having cost this much by then.
+    /// The run was cut short by the infrastructure (a stall, a lost daemon) or a stop on purpose
+    /// ([`Error::Cancelled`]), having cost this much by then.
     Lost(Error, Usd),
 }
 

@@ -243,7 +243,7 @@ pub struct LocalDaemon {
     /// Errors the next runs fail with before the agent does anything, like a lost daemon.
     run_errors: Mutex<VecDeque<trailhead_factory::Error>>,
     /// Errors the next runs fail with once the agent has reported usage, like a daemon lost partway through.
-    late_run_errors: Mutex<VecDeque<String>>,
+    late_run_errors: Mutex<VecDeque<trailhead_factory::Error>>,
     /// How many late errors came out of the drain after the run finished, not out of the event stream.
     late_errors_after_finish: AtomicUsize,
     /// Runs that are going in a sandbox from before this control plane: their events so far, and how they end.
@@ -422,8 +422,14 @@ impl LocalDaemon {
     pub fn fail_runs_midway(&self, times: usize, error: &str) {
         let mut errors = self.late_run_errors.lock().unwrap();
         for _ in 0..times {
-            errors.push_back(error.to_string());
+            errors.push_back(trailhead_factory::Error::Other(error.to_string()));
         }
+    }
+
+    /// Makes the next run end cancelled right after the agent's first usage is reported, as when the control plane is
+    /// stopped on purpose partway through one.
+    pub fn cancel_run_midway(&self) {
+        self.late_run_errors.lock().unwrap().push_back(trailhead_factory::Error::Cancelled);
     }
 
     /// Makes the next `times` prepares fail with this error, as a checkout that won't clone or build would.
@@ -572,7 +578,7 @@ impl Daemon for LocalDaemon {
                         let spent = matches!(event, RunEvent::Usage { .. });
                         let _ = events.send(event);
                         if spent {
-                            return Err(Error::Other(error));
+                            return Err(error);
                         }
                     }
                     None => return run.await,
@@ -584,7 +590,7 @@ impl Daemon for LocalDaemon {
                         let _ = events.send(event);
                         if spent {
                             self.late_errors_after_finish.fetch_add(1, Ordering::SeqCst);
-                            return Err(Error::Other(error));
+                            return Err(error);
                         }
                     }
                     return report;

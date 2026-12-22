@@ -53,8 +53,8 @@ impl Anthropic {
         Anthropic { endpoint: Endpoint { base_url: base_url.into() } }
     }
 
-    /// The price for a model id as Claude Code reports it. An id this table doesn't know is priced as Opus, the most
-    /// expensive, so a budget stops early rather than late.
+    /// The price for a model id as Claude Code reports it. An id this table doesn't know is priced as Fable, the
+    /// most expensive, so a budget stops early rather than late.
     pub fn price_for(model: &ModelId) -> Price {
         let id = model.0.as_str();
         if id.starts_with("claude-fable") {
@@ -63,11 +63,11 @@ impl Anthropic {
             HAIKU
         } else if id.starts_with("claude-sonnet") {
             SONNET
-        } else {
-            if !id.starts_with("claude-opus") {
-                tracing::warn!(model = id, "no price for this model; pricing it as Opus");
-            }
+        } else if id.starts_with("claude-opus") {
             OPUS
+        } else {
+            tracing::warn!(model = id, "no price for this model; pricing it as Fable");
+            FABLE
         }
     }
 }
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn rounds_up_and_prices_unknown_models_as_opus() {
+    fn rounds_up_and_prices_unknown_models_as_the_most_expensive() {
         let a = Anthropic::new(API_URL);
         assert_eq!(
             a.price(&ModelId("claude-haiku-5-5".into()), &usage(1, 0, 0, 0)),
@@ -135,6 +135,6 @@ mod tests {
             "a tenth of a micro rounds up"
         );
         let unknown = ModelId("claude-something-new".into());
-        assert_eq!(a.price(&unknown, &usage(1_000_000, 0, 0, 0)), Usd::dollars(4.0));
+        assert_eq!(a.price(&unknown, &usage(1_000_000, 0, 0, 0)), Usd::dollars(8.0));
     }
 }

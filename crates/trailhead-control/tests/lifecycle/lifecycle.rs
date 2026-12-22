@@ -1659,6 +1659,31 @@ async fn a_daemon_that_errors_after_the_workers_usage_still_records_the_spend() 
 }
 
 #[tokio::test]
+async fn a_run_stopped_on_purpose_still_records_the_spend() {
+    let r = rig();
+    let key = r.tracker.add_task("TRAIL", "Stopped mid-run", "");
+    r.harness.push(Role::Worker, Script::new(changes()).steps(1, 100_000).hang());
+    r.daemon.cancel_run_midway();
+    r.factory.run_task(&r.tracker.task(&key)).await.unwrap_err();
+    let run = r.tracker.task(&key).run;
+    assert_eq!(run.spend, Some(Usd(100_000)));
+    assert_eq!((run.attempt, run.infra_failures), (Some(0), None), "the attempt is given back, with no strike");
+}
+
+/// Handled as a lost daemon, the task would run again on a fresh budget.
+#[tokio::test]
+async fn a_daemon_lost_while_a_breach_is_stopping_it_is_still_a_breach() {
+    let r = rig();
+    let key = r.tracker.add_task("TRAIL", "Expensive", "");
+    r.harness.push(Role::Worker, Script::new(changes()).steps(1, 6_000_000).hang());
+    r.daemon.fail_runs_midway(1, "connection lost");
+    let ran = r.factory.run_task(&r.tracker.task(&key)).await.unwrap();
+    assert!(matches!(&ran, Outcome::Parked { reason } if reason.contains("budget")), "{ran:?}");
+    let task = r.tracker.task(&key);
+    assert_eq!((task.status, task.run.spend), (Status::NeedsInput, Some(Usd(6_000_000))));
+}
+
+#[tokio::test]
 async fn stack_env_reaches_the_agent_run_and_every_check() {
     let r = rig_with(&CONFIG.replace(
         "[checks]\n",
