@@ -76,6 +76,12 @@ impl Ctx {
         self.agent_id.is_none()
     }
 
+    /// Whether this is a person whose token reaches everything, which is what the server's own settings, connectors and
+    /// builds, and the factory's status, ask for: none of them belongs to a project.
+    pub fn is_whole_person(&self) -> bool {
+        self.is_human() && !self.is_scoped()
+    }
+
     /// Limits the context to these projects.
     pub fn scoped_to(self, projects: Vec<Uuid>) -> Self {
         Ctx { projects: Some(projects), ..self }

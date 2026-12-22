@@ -126,10 +126,14 @@ pub fn modified_ms(path: &Path) -> Option<u64> {
 }
 
 /// `app` with the factory's status routes under `/v1/factory`. Their event stream carries every run's tool calls,
-/// which can name commands and paths, so only the user's token reads them, not an agent's (a sandbox's included).
+/// which can name commands and paths, so only the user's token reads them, not an agent's (a sandbox's included) or one
+/// limited to projects.
 #[cfg(feature = "factory")]
 pub fn with_factory_routes(app: Router, state: Arc<AppState>, api: Router) -> Router {
-    app.nest("/v1/factory", api.layer(axum::middleware::from_fn_with_state(state, auth::human_only)))
+    let api = api
+        .layer(axum::middleware::from_fn_with_state(state.clone(), auth::human_only))
+        .layer(axum::middleware::from_fn_with_state(state, auth::end_revoked_streams));
+    app.nest("/v1/factory", api)
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -140,6 +144,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .nest("/v1", routes::v1())
         .route("/llms.txt", axum::routing::get(llms::serve))
         .merge(mcp)
+        .layer(axum::middleware::from_fn_with_state(state.clone(), auth::end_revoked_streams))
         .layer(axum::middleware::from_fn(auth::batch))
         // Outside `batch`, so a replay carries the original request's batch id.
         .layer(axum::middleware::from_fn_with_state(state.clone(), idempotency::layer))

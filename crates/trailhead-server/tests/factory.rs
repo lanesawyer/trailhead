@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use trailhead_client::creds::Cred;
 use trailhead_client::paths::Paths;
-use trailhead_core::Principal;
+use trailhead_core::{NewProject, Principal, TokenOptions};
 use trailhead_server::{AppState, open_local, router, with_factory_routes};
 
 async fn get(base: &str, token: &str) -> u16 {
@@ -23,6 +23,11 @@ async fn only_the_users_token_reads_the_factory_status() {
     let agent = store.create_agent(&ctx, "factory").await.unwrap();
     let (_, agent) = store.create_token(&ctx, Principal::Agent(agent.id), "factory").await.unwrap();
 
+    let project = NewProject { key: "AUTH".into(), name: "Auth".into(), ..Default::default() };
+    let project = store.create_project(&ctx, project).await.unwrap();
+    let limited = TokenOptions { projects: Some(vec![project.key]), ..Default::default() };
+    let (_, scoped) = store.create_token_with(&ctx, Principal::User(ctx.user_id), "ci", limited).await.unwrap();
+
     let store = Arc::new(store);
     let paths = Paths { data_dir: dir.path().join("data"), config_dir: dir.path().join("config") };
     let started = trailhead_factory_server::start(paths, store.clone(), "127.0.0.1:1".parse().unwrap()).unwrap();
@@ -34,5 +39,6 @@ async fn only_the_users_token_reads_the_factory_status() {
 
     assert_eq!(get(&base, &human).await, 200);
     assert_eq!(get(&base, &agent).await, 403);
+    assert_eq!(get(&base, &scoped).await, 403, "a person's, limited to a project");
     assert_eq!(get(&base, "nonsense").await, 401);
 }

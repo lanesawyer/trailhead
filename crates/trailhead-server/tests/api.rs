@@ -340,6 +340,35 @@ async fn event_stream_delivers_new_writes_and_resumes() {
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_event_stream_ends_once_its_token_is_revoked_or_rescoped() {
+    let api = Api::new().await;
+    api.seed().await;
+    for change in ["revoke", "rescope"] {
+        let made = api.as_human("POST", "/v1/tokens", Some(json!({"name": change}))).await;
+        let (id, secret) = (made.body["token"]["id"].as_str().unwrap(), made.body["secret"].as_str().unwrap());
+        let req = Request::builder()
+            .uri("/v1/events/stream")
+            .header(header::AUTHORIZATION, format!("Bearer {secret}"))
+            .body(Body::empty())
+            .unwrap();
+        let mut body = api.app.clone().oneshot(req).await.unwrap().into_body();
+        let minute = std::time::Duration::from_secs(60);
+        let open = async |body: &mut Body| {
+            tokio::time::timeout(minute, async { while body.frame().await.is_some() {} }).await.is_err()
+        };
+        assert!(open(&mut body).await, "it stays open while the token stands");
+
+        let path = format!("/v1/tokens/{id}");
+        let r = match change {
+            "revoke" => api.as_human("DELETE", &path, None).await,
+            _ => api.as_human("PATCH", &path, Some(json!({"projects": ["AUTH"]}))).await,
+        };
+        assert!(r.status.is_success(), "{}", r.body);
+        assert!(!open(&mut body).await, "{change}");
+    }
+}
+
 #[tokio::test]
 async fn idempotency_key_replays_the_first_response() {
     let api = Api::new().await;
@@ -983,6 +1012,13 @@ async fn the_config_is_a_persons_and_shows_typed_settings_never_the_file() {
     for (method, body) in [("GET", None), ("PATCH", Some(json!({"version": "x", "shell": {"jobs": 2}})))] {
         let r = api.call(Some(&secret), method, "/v1/config", body, &[]).await;
         assert_eq!((r.status, &r.body["error"]["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")), "{method}");
+    }
+    api.seed().await;
+    let scoped = api.as_human("POST", "/v1/tokens", Some(json!({"name": "ci", "projects": ["AUTH"]}))).await;
+    let scoped = scoped.body["secret"].as_str().unwrap().to_string();
+    for path in ["/v1/config", "/v1/shell/source/a", "/v1/connectors"] {
+        let r = api.call(Some(&scoped), "GET", path, None, &[]).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "a person's token limited to a project: {path}");
     }
     let r = api.as_human("GET", "/v1/config", None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);

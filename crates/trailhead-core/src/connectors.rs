@@ -13,7 +13,7 @@ impl Store {
     /// The connector's agent, made the first time it is asked for: `connector/<id>`, with no parent agent, acting for
     /// the person. Only a person may ask. One that was revoked stays revoked.
     pub async fn connector_agent(&self, ctx: &Ctx, id: &str) -> Result<Agent> {
-        if !ctx.is_human() || ctx.is_scoped() {
+        if !ctx.is_whole_person() {
             return Err(Error::Forbidden("only a person turns a connector on".into()));
         }
         check_app_id(id).map_err(|_| Error::Invalid(format!("`{id}` isn't a connector's id")))?;
@@ -60,7 +60,7 @@ impl Store {
 
     /// Sets a value in `settings`, as a person. Not an event: undo leaves settings alone.
     pub async fn set_setting(&self, ctx: &Ctx, name: &str, value: &Value) -> Result<()> {
-        if !ctx.is_human() || ctx.is_scoped() {
+        if !ctx.is_whole_person() {
             return Err(Error::Forbidden("only a person changes the server's settings".into()));
         }
         let value = serde_json::to_string(value)?;

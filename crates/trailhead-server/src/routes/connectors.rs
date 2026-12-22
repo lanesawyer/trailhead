@@ -38,7 +38,7 @@ pub(crate) struct FeedParams {
 }
 
 fn person(ctx: &Ctx) -> ApiResult<()> {
-    if ctx.is_human() && !ctx.is_scoped() {
+    if ctx.is_whole_person() {
         Ok(())
     } else {
         Err(Error::Forbidden("only a person sees and changes the connectors".into()).into())

@@ -347,7 +347,7 @@ impl Connectors {
         id: &str,
         patch: ConnectorPatch,
     ) -> Result<ConnectorInfo> {
-        if !ctx.is_human() {
+        if !ctx.is_whole_person() {
             return Err(Error::Forbidden("only a person changes a connector".into()));
         }
         let manifest = self.manifest(id)?;

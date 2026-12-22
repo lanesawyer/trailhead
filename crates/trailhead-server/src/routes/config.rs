@@ -17,7 +17,7 @@ use super::S;
     get, path = "/v1/config", tag = "meta",
     responses(
         (status = 200, description = "The server's settings in its user config (`[factory]` and `[shell]`), read with the parsers it starts with, and which of them wait for a restart. Never the file's text", body = ServerConfig),
-        (status = 403, description = "`forbidden`: only a person reads the server's settings; an agent's token is refused", body = ErrorBody),
+        (status = 403, description = "`forbidden`: only a person reads the server's settings; an agent's token is refused, and so is one limited to projects", body = ErrorBody),
         (status = 404, description = "`not_found`: this server reads no user config", body = ErrorBody),
     )
 )]
@@ -31,7 +31,7 @@ pub(crate) async fn show(State(s): S, Auth(ctx): Auth) -> ApiResult<Response> {
     responses(
         (status = 200, description = "The change is written, and the file as it now is. The running server is unchanged: what it waits for is in `waiting`", body = ServerConfig),
         (status = 400, description = "`invalid`: the file the change would leave is one the server or the CLI would refuse, in their words. Nothing was written", body = ErrorBody),
-        (status = 403, description = "`forbidden`: only a person changes the server's settings; an agent's token is refused", body = ErrorBody),
+        (status = 403, description = "`forbidden`: only a person changes the server's settings; an agent's token is refused, and so is one limited to projects", body = ErrorBody),
         (status = 404, description = "`not_found`: this server reads no user config", body = ErrorBody),
         (status = 412, description = "`version_conflict`: the file changed on disk since `version` was read. Nothing was written; read it again", body = ErrorBody),
     )
@@ -42,8 +42,12 @@ pub(crate) async fn change(State(s): S, Auth(ctx): Auth, Json(change): Json<Conf
 }
 
 fn config_file<'a>(s: &'a crate::AppState, ctx: &Ctx) -> ApiResult<&'a ConfigFile> {
-    if !ctx.is_human() {
-        return Err(Error::Forbidden("only a person can read or change the server's settings".into()).into());
+    if !ctx.is_whole_person() {
+        return Err(Error::Forbidden(
+            "only a person can read or change the server's settings, with a token that isn't limited to projects"
+                .into(),
+        )
+        .into());
     }
     Ok(s.config.get().ok_or_else(|| Error::NotFound("this server reads no user config".into()))?)
 }

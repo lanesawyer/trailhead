@@ -223,8 +223,11 @@ async fn shell_source(
     axum::extract::Path(rev): axum::extract::Path<String>,
 ) -> ApiResult<Response> {
     use trailhead_core::Error;
-    if !ctx.is_human() {
-        return Err(Error::Forbidden("only a person can fetch the shell's source".into()).into());
+    if !ctx.is_whole_person() {
+        return Err(Error::Forbidden(
+            "only a person can fetch the shell's source, with a token that isn't limited to projects".into(),
+        )
+        .into());
     }
     let source = match s.shell.get() {
         Some(builds) => builds.source(&rev).await,

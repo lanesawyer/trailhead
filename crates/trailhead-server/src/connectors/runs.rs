@@ -90,7 +90,7 @@ impl Connectors {
 /// Starts a run of the connector now, as `ctx` (a person), and returns once it has started. Refused, saying why, when
 /// it is off, can't run yet, or is running already.
 pub(crate) async fn start_run(state: &Arc<AppState>, ctx: &Ctx, id: &str) -> Result<()> {
-    if !ctx.is_human() || ctx.is_scoped() {
+    if !ctx.is_whole_person() {
         return Err(Error::Forbidden("only a person runs a connector".into()));
     }
     let connectors = &state.connectors;
