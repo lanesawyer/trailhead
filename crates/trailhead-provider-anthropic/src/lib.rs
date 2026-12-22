@@ -20,8 +20,10 @@ pub struct Price {
     pub input: u64,
     pub output: u64,
     pub cache_read: u64,
-    /// Five-minute cache writes, about 1.25× input.
+    /// Five-minute cache writes, 1.25× input.
     pub cache_write: u64,
+    /// One-hour cache writes, 2× input.
+    pub cache_write_1h: u64,
 }
 
 impl Price {
@@ -29,19 +31,38 @@ impl Price {
         let per_million = u128::from(usage.input_tokens) * u128::from(self.input)
             + u128::from(usage.output_tokens) * u128::from(self.output)
             + u128::from(usage.cache_read_tokens) * u128::from(self.cache_read)
-            + u128::from(usage.cache_write_tokens) * u128::from(self.cache_write);
+            + u128::from(usage.cache_write_tokens) * u128::from(self.cache_write)
+            + u128::from(usage.cache_write_1h_tokens) * u128::from(self.cache_write_1h);
         // Rounded up: budgets should err towards stopping.
         Usd(u64::try_from(per_million.div_ceil(1_000_000)).unwrap_or(u64::MAX))
     }
 }
 
-/// First-party API prices as of 2026-10-06 (`claude-api` skill, which says to confirm against Anthropic's pricing
-/// page); Fable's as of 2026-11-03, its cache write taken as 1.25× input like the others. Haiku's rate is for prompts up
+/// First-party API prices as of 2026-12-22 (https://platform.claude.com/docs/en/about-claude/pricing). Haiku's rate is for prompts up
 /// to 100K tokens; longer ones cost five times as much and are underpriced here.
-pub const FABLE: Price = Price { input: 8_000_000, output: 40_000_000, cache_read: 200_000, cache_write: 10_000_000 };
-pub const OPUS: Price = Price { input: 4_000_000, output: 20_000_000, cache_read: 200_000, cache_write: 5_000_000 };
-pub const SONNET: Price = Price { input: 2_000_000, output: 10_000_000, cache_read: 200_000, cache_write: 2_500_000 };
-pub const HAIKU: Price = Price { input: 100_000, output: 500_000, cache_read: 10_000, cache_write: 125_000 };
+pub const FABLE: Price = Price {
+    input: 8_000_000,
+    output: 40_000_000,
+    cache_read: 200_000,
+    cache_write: 10_000_000,
+    cache_write_1h: 16_000_000,
+};
+pub const OPUS: Price = Price {
+    input: 4_000_000,
+    output: 20_000_000,
+    cache_read: 200_000,
+    cache_write: 5_000_000,
+    cache_write_1h: 8_000_000,
+};
+pub const SONNET: Price = Price {
+    input: 2_000_000,
+    output: 10_000_000,
+    cache_read: 200_000,
+    cache_write: 2_500_000,
+    cache_write_1h: 4_000_000,
+};
+pub const HAIKU: Price =
+    Price { input: 100_000, output: 500_000, cache_read: 10_000, cache_write: 125_000, cache_write_1h: 200_000 };
 
 pub struct Anthropic {
     endpoint: Endpoint,
@@ -104,6 +125,7 @@ mod tests {
             output_tokens: output,
             cache_read_tokens: cache_read,
             cache_write_tokens: cache_write,
+            cache_write_1h_tokens: 0,
         }
     }
 
@@ -124,6 +146,14 @@ mod tests {
             a.price(&haiku, &usage(1_000_000, 1_000_000, 1_000_000, 1_000_000)),
             Usd::dollars(0.1 + 0.5 + 0.01 + 0.125)
         );
+    }
+
+    /// A real session's totals and the `total_cost_usd` Claude Code gave for them (2.1.354).
+    #[test]
+    fn agrees_with_claude_code_on_a_session_that_wrote_both_caches() {
+        let used = Usage { cache_write_1h_tokens: 26_309, ..usage(8, 978, 106_774, 43_597) };
+        let cost = Anthropic::new(API_URL).price(&ModelId("claude-haiku-5-5".into()), &used);
+        assert_eq!(cost, Usd(12_269), "$0.012268965, rounded up");
     }
 
     #[test]

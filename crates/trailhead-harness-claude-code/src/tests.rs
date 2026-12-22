@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::stream::*;
 use std::os::unix::fs::PermissionsExt;
-use trailhead_factory::{FileChange, FileMode, ModelId, RunEvent};
+use trailhead_factory::{FileChange, FileMode, ModelId, RunEvent, Usage};
 
 /// The windows the parser passes through must be ones `pause_at` accepts, or a limit on them could never be set.
 #[test]
@@ -51,6 +51,41 @@ fn a_resumed_sessions_earlier_usage_is_not_counted_again() {
     unknown.counted = None;
     assert_eq!(output(unknown.read(&result(200))), 0, "how much of it is this run's isn't known");
     assert_eq!(output(unknown.read(&result(250))), 50, "but what follows is");
+}
+
+/// The shape of a real stream (Claude Code 2.1.354): a response's messages carry its first few output tokens and the
+/// `message_delta` after them the rest; a sub-agent's response has no delta; the result has the session's totals.
+#[test]
+fn output_is_counted_as_each_response_ends_and_cache_writes_by_how_long_they_last() {
+    let message = |id: &str, parent: Option<&str>, output: u64, five: u64, hour: u64| {
+        json!({"type": "assistant", "parent_tool_use_id": parent, "message": {"id": id, "model": "claude-haiku-5-5",
+            "content": [], "usage": {"input_tokens": 2, "output_tokens": output,
+            "cache_creation_input_tokens": five + hour,
+            "cache_creation": {"ephemeral_5m_input_tokens": five, "ephemeral_1h_input_tokens": hour}}}})
+    };
+    let delta = |output: u64| {
+        json!({"type": "stream_event", "parent_tool_use_id": null,
+            "event": {"type": "message_delta", "usage": {"output_tokens": output}}})
+    };
+    let mut stream = Stream::new(ModelId("haiku".into()), 0);
+    let mut used = Usage::default();
+    let mut read = |msg: &serde_json::Value| {
+        for ev in stream.read(msg) {
+            if let RunEvent::Usage { usage, .. } = ev {
+                used += usage;
+            }
+        }
+        (used.output_tokens, used.cache_write_tokens, used.cache_write_1h_tokens)
+    };
+    assert_eq!(read(&message("m1", None, 4, 0, 900)), (4, 0, 900));
+    assert_eq!(read(&message("m1", None, 4, 0, 900)), (4, 0, 900), "a second block of the same response");
+    assert_eq!(read(&message("s1", Some("t1"), 2, 300, 0)), (6, 300, 900));
+    assert_eq!(read(&delta(484)), (486, 300, 900), "the main response's, though a sub-agent's came between");
+    assert_eq!(read(&delta(484)), (486, 300, 900));
+    let result = json!({"type": "result", "modelUsage": {"claude-haiku-5-5": {"inputTokens": 4, "outputTokens": 700,
+        "cacheCreationInputTokens": 1200, "cacheCreationEphemeral5mInputTokens": 300,
+        "cacheCreationEphemeral1hInputTokens": 900}}});
+    assert_eq!(read(&result), (700, 300, 900), "only the sub-agent's output was left to count");
 }
 
 #[test]

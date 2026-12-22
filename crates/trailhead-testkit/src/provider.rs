@@ -27,7 +27,11 @@ impl ModelProvider for FakeProvider {
     }
 
     fn price(&self, _model: &ModelId, usage: &Usage) -> Usd {
-        let tokens = usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
+        let tokens = usage.input_tokens
+            + usage.output_tokens
+            + usage.cache_read_tokens
+            + usage.cache_write_tokens
+            + usage.cache_write_1h_tokens;
         Usd(tokens * self.micros_per_token)
     }
 }

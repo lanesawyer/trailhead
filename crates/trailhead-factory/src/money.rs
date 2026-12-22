@@ -49,7 +49,11 @@ pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
+    /// Written to the five-minute cache.
     pub cache_write_tokens: u64,
+    /// Written to the one-hour cache, which costs more.
+    #[serde(default)]
+    pub cache_write_1h_tokens: u64,
 }
 
 impl AddAssign for Usage {
@@ -58,5 +62,6 @@ impl AddAssign for Usage {
         self.output_tokens += rhs.output_tokens;
         self.cache_read_tokens += rhs.cache_read_tokens;
         self.cache_write_tokens += rhs.cache_write_tokens;
+        self.cache_write_1h_tokens += rhs.cache_write_1h_tokens;
     }
 }

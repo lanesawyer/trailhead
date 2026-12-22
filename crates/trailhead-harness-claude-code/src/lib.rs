@@ -201,6 +201,8 @@ impl ClaudeCode {
         };
         // The repo's own MCP servers (.mcp.json) are for interactive sessions; the factory tracks the task itself.
         cmd.args(["--print", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"])
+            // For each response's final usage, which its messages come too early to have.
+            .arg("--include-partial-messages")
             .arg("--strict-mcp-config")
             .env("TRAILHEAD_FACTORY_TASK", &ctx.task.key.0)
             .arg("--model")
