@@ -237,20 +237,28 @@ async fn finished_parent(tx: &Tx, task: &Task) -> Result<bool> {
     Ok(row.get::<i64>(0)? == 0 && row.get::<i64>(1)? > 0)
 }
 
+/// A CTE of the task `?1`'s whole history: a review can wait longer than events stay out of the archive.
+const HISTORY: &str = "WITH history AS (
+    SELECT * FROM events WHERE task_id = ?1 UNION ALL SELECT * FROM events_archive WHERE task_id = ?1
+)";
+
 /// Whether the task was sent for review and nothing has settled that since: no approval, no finish, no cancel. A
 /// move back to open or into progress doesn't settle it, whoever made it.
 async fn awaits_review(tx: &Tx, task: &Task) -> Result<bool> {
     let mut rows = tx
         .conn
         .query(
-            "SELECT 1 FROM events sent
-             WHERE sent.task_id = ?1 AND sent.entity = 'task' AND json_extract(sent.after, '$.status') = 'in_review'
-               AND NOT EXISTS (
-                   SELECT 1 FROM events settled
-                   WHERE settled.task_id = ?1 AND settled.entity = 'task' AND settled.id > sent.id
-                     AND json_extract(settled.after, '$.status') IN ('approved', 'done', 'cancelled')
-               )
-             LIMIT 1",
+            &format!(
+                "{HISTORY}
+                 SELECT 1 FROM history sent
+                 WHERE sent.entity = 'task' AND json_extract(sent.after, '$.status') = 'in_review'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM history settled
+                       WHERE settled.entity = 'task' AND settled.id > sent.id
+                         AND json_extract(settled.after, '$.status') IN ('approved', 'done', 'cancelled')
+                   )
+                 LIMIT 1"
+            ),
             libsql::params![task.id.to_string()],
         )
         .await?;
@@ -266,18 +274,19 @@ async fn did_work(tx: &Tx, task: &Task) -> Result<bool> {
     let mut rows = tx
         .conn
         .query(
-            "WITH sent AS (
-                 SELECT id, actor_id FROM events
-                 WHERE task_id = ?1 AND undoes IS NULL AND entity = 'task'
-                   AND json_extract(after, '$.status') = 'in_review'
-                   AND COALESCE(json_extract(before, '$.status'), '') NOT IN ('in_review', 'approved')
-                 ORDER BY id DESC LIMIT 1
-             )
-             SELECT 1 FROM sent WHERE sent.actor_id = ?2 OR (
-                 SELECT actor_id FROM events
-                 WHERE task_id = ?1 AND undoes IS NULL AND kind = 'claim.acquired' AND id < sent.id
-                 ORDER BY id DESC LIMIT 1
-             ) = ?2",
+            &format!(
+                "{HISTORY}, sent AS (
+                     SELECT id, actor_id FROM history
+                     WHERE undoes IS NULL AND entity = 'task' AND json_extract(after, '$.status') = 'in_review'
+                       AND COALESCE(json_extract(before, '$.status'), '') NOT IN ('in_review', 'approved')
+                     ORDER BY id DESC LIMIT 1
+                 )
+                 SELECT 1 FROM sent WHERE sent.actor_id = ?2 OR (
+                     SELECT actor_id FROM history
+                     WHERE undoes IS NULL AND kind = 'claim.acquired' AND id < sent.id
+                     ORDER BY id DESC LIMIT 1
+                 ) = ?2"
+            ),
             libsql::params![task.id.to_string(), me],
         )
         .await?;

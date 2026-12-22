@@ -2,7 +2,7 @@ mod common;
 
 use common::Env;
 use jiff::SignedDuration;
-use trailhead_core::{Error, EventFilter, Status, TaskPatch};
+use trailhead_core::{Error, EventFilter, ProjectPatch, Status, TaskPatch};
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -38,6 +38,37 @@ async fn archives_after_ninety_days_keeping_ids() {
     let all = ids(&env, EventFilter::default()).await;
     assert!(all.iter().all(|id| !before.contains(id)));
     assert_eq!(ids(&env, history(&recent.key, false)).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_reviewer_still_cant_approve_its_own_work_once_the_record_of_it_is_archived() {
+    let env = Env::new().await;
+    let (lead, other) = (env.agent("lead").await, env.agent("other").await);
+    let reviewers = Some(vec!["lead".to_string(), "other".into()]);
+    let patch = ProjectPatch { reviewers, ..Default::default() };
+    env.store.update_project(&env.human, "AUTH", patch, None).await.unwrap();
+    let status = |s| TaskPatch { status: Some(s), ..Default::default() };
+    // One it claimed and a person sent for review, and one it sent itself.
+    let t = env.task("mine").await;
+    env.store.claim(&lead, &t.key, None).await.unwrap();
+    env.store.update_task(&env.human, &t.key, status(Status::InReview), None).await.unwrap();
+    let reopened = env.task("reopened").await;
+    env.store.claim(&lead, &reopened.key, None).await.unwrap();
+    env.store.update_task(&lead, &reopened.key, status(Status::InReview), None).await.unwrap();
+    env.advance(91 * DAY);
+    env.task("newer").await;
+    assert!(env.store.archive_events().await.unwrap() > 0);
+    assert!(ids(&env, history(&t.key, false)).await.is_empty());
+
+    let approved = env.store.update_task(&lead, &t.key, status(Status::Approved), None).await;
+    assert!(matches!(approved, Err(Error::Forbidden(_))), "{approved:?}");
+    env.store.update_task(&other, &t.key, status(Status::Approved), None).await.unwrap();
+
+    // Taking it back to in progress doesn't excuse it from the review it was sent for.
+    env.store.update_task(&env.human, &reopened.key, status(Status::Open), None).await.unwrap();
+    env.store.claim(&lead, &reopened.key, None).await.unwrap();
+    let done = env.store.update_task(&lead, &reopened.key, status(Status::Done), None).await;
+    assert!(matches!(done, Err(Error::Forbidden(_))), "{done:?}");
 }
 
 #[tokio::test]
