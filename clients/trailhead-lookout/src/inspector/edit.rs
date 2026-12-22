@@ -83,7 +83,14 @@ pub(super) fn on_inline_edited(
 ) {
     let Ok(mut e) = edits.get_mut(edited.entity) else { return };
     let change = Change::Text(edited.new.clone());
-    match edit_for(&state, &connection, e.field, &change, &e.statuses) {
+    let request = match shown_text(&state, e.field) {
+        // `If-Match` can't catch this one: it goes with the version the mirror has by now, the other change included.
+        Some(now) if now != edited.old => {
+            Err("It changed while you were editing. Yours is kept: edit to save it over this one.".into())
+        }
+        _ => edit_for(&state, &connection, e.field, &change, &e.statuses),
+    };
+    match request {
         Ok(request) => {
             e.pending = Some(Pending::Text { old: edited.old.clone(), new: edited.new.clone() });
             submit.write(Submit { source: edited.entity, request });
@@ -116,6 +123,16 @@ pub(super) fn on_inline_chosen(
                 f.fail(chosen.old, why);
             }
         }
+    }
+}
+
+/// The title or description of the task shown, as the mirror has it.
+fn shown_text(state: &InspectorState, field: Field) -> Option<&str> {
+    let facts = state.0.as_ref()?.task.as_ref()?;
+    match field {
+        Field::Title => Some(&facts.title),
+        Field::Description => Some(&facts.description),
+        Field::Status | Field::Priority | Field::Grade => None,
     }
 }
 
@@ -270,12 +287,28 @@ mod tests {
     }
 
     #[test]
-    fn offline_the_fields_are_text_and_add_sub_task_is_off() {
+    fn a_title_changed_by_someone_else_meanwhile_is_not_overwritten() {
+        let mut app = app();
+        let title = editor(&mut app, Field::Title);
+        app.world_mut().resource_mut::<InspectorState>().0.as_mut().unwrap().task.as_mut().unwrap().title =
+            "theirs".into();
+        app.world_mut().trigger(InlineEdited { entity: title, old: "do it".into(), new: "mine".into() });
+        assert!(sent(&mut app).is_empty());
+        let t = app.world().get::<InlineText>(title).unwrap();
+        assert_eq!(t.draft(), Some("mine"));
+        assert!(t.error().contains("changed while you were editing"), "{}", t.error());
+    }
+
+    #[test]
+    fn offline_the_texts_wait_the_choices_are_text_and_add_sub_task_is_off() {
         let mut app = app();
         assert!(app.world_mut().query::<&Edits>().iter(app.world()).count() >= 5);
+        let texts = [editor(&mut app, Field::Title), editor(&mut app, Field::Description)];
         app.world_mut().resource_mut::<NextState<Connection>>().set(Connection::Offline);
         settle(&mut app);
-        assert_eq!(app.world_mut().query::<&Edits>().iter(app.world()).count(), 0);
+        assert_eq!(app.world_mut().query::<&Edits>().iter(app.world()).count(), 2);
+        // The same entities, so what is being typed outlives a blip.
+        assert!(texts.iter().all(|t| app.world().get::<InlineText>(*t).is_some_and(InlineText::is_locked)));
         let add = app.world_mut().query_filtered::<Entity, With<Act>>().iter(app.world()).collect::<Vec<_>>();
         let world = app.world();
         assert!(add.iter().any(|e| world.get::<Act>(*e) == Some(&Act::NewSubtask("TRAIL-7".into()))

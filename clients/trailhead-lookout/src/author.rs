@@ -27,9 +27,9 @@ use crate::form::{self, FormState};
 use crate::inspector::{OpenComposer, Selection, Subject};
 use crate::project::ProjectPage;
 use crate::widgets::{
-    ButtonKind, Icon, InitialText, Keyed, Modal, ModalFocus, ModalSlots, Picked, SelectEdit, Token, Truncated, button,
-    dropdown_item, dropdown_list, field, grade_tone, matches_search, open_modal, priority_tone, row, select_toned,
-    size, space, status_tone, text_dim, text_input, text_truncated, toggle_switch, token, tool_button,
+    ButtonKind, Icon, InitialText, Keyed, Modal, ModalFocus, ModalSlots, Picked, SelectEdit, SelectKeys, Token,
+    Truncated, button, dropdown_item, dropdown_list, field, grade_tone, matches_search, open_modal, priority_tone, row,
+    select_toned, size, space, status_tone, text_dim, text_input, text_truncated, toggle_switch, token, tool_button,
 };
 
 /// The priority the form starts a new task at.
@@ -285,10 +285,6 @@ pub enum FormChoice {
     /// The queue task a queued task goes under.
     Queue,
 }
-
-/// The keys a project or queue dropdown's rows stand for, in order.
-#[derive(Component, Debug, Clone, Default, PartialEq, Eq)]
-struct ChoiceKeys(Vec<String>);
 
 /// The switch that sends the task to the factory.
 #[derive(Component, Debug, Clone, Copy, Default)]
@@ -580,10 +576,10 @@ fn choice_field(
             Box::new(bsn_list! { @select_toned(options, tones, selected, max_visible) FormChoice::Grade })
         }
         FormChoice::Project => Box::new(bsn_list! {
-            @select_toned(options, tones, selected, max_visible) FormChoice::Project ChoiceKeys({ keys })
+            @select_toned(options, tones, selected, max_visible) FormChoice::Project SelectKeys({ keys })
         }),
         FormChoice::Queue => Box::new(bsn_list! {
-            @select_toned(options, tones, selected, max_visible) FormChoice::Queue ChoiceKeys({ keys })
+            @select_toned(options, tones, selected, max_visible) FormChoice::Queue SelectKeys({ keys })
         }),
     };
     commands.queue_spawn_scene(field(label.to_string(), control)).insert(ChildOf(parent)).id()
@@ -607,7 +603,7 @@ fn queue_keys_of(rows: &[String]) -> Vec<String> {
 /// Sets the draft from the dropdown that was used. A different project starts the parent and queue over.
 fn on_pick(
     picked: On<Picked>,
-    choices: Query<(&FormChoice, Option<&ChoiceKeys>)>,
+    choices: Query<(&FormChoice, Option<&SelectKeys>)>,
     mut form: ResMut<Form>,
     authoring: Res<Authoring>,
     factory: Res<FactoryStatus>,
@@ -769,8 +765,8 @@ fn dress_form(
     tasks: Query<&Mirrored<Task>>,
     mut parts: Query<(Entity, &FormPart, &mut Node)>,
     mut chosen: Query<&mut Truncated, With<ChosenParent>>,
-    mut queue_keys: Query<(Entity, &mut ChoiceKeys, &FormChoice)>,
-    grade_picks: Query<(Entity, &FormChoice), Without<ChoiceKeys>>,
+    queue_picks: Query<(Entity, &FormChoice), With<SelectKeys>>,
+    grade_picks: Query<(Entity, &FormChoice), Without<SelectKeys>>,
     switches: Query<(Entity, Has<bevy::ui::Checked>), With<QueueToggle>>,
     mut edit: SelectEdit,
     mut suggestions: ResMut<Suggestions>,
@@ -827,11 +823,9 @@ fn dress_form(
     // The queue dropdown lists the project's queues and "other…"; it is rebuilt in place when the project changes.
     let (rows, at) = queue_rows(&queues, d);
     let wanted_keys = queue_keys_of(&rows);
-    for (select, mut keys, _) in queue_keys.iter_mut().filter(|(_, _, c)| **c == FormChoice::Queue) {
+    for (select, _) in queue_picks.iter().filter(|(_, c)| **c == FormChoice::Queue) {
         // The selection is set every pass: switching queueing back on must not leave "other…" showing.
-        if edit.set(select, &rows, at) && keys.0 != wanted_keys {
-            keys.0 = wanted_keys.clone();
-        }
+        edit.set_keyed(select, &rows, &wanted_keys, at);
     }
     // The grade dropdown says where Treeline falls for the project's repo, so it follows the project.
     let human = factory.human_grades_for(Some(&d.project));
@@ -1030,7 +1024,7 @@ mod tests {
         press(&mut app, Act::PickParent("TRAIL-7".into()));
         app.world_mut().resource_mut::<Form>().open.as_mut().unwrap().draft.queued = true;
         let keys = vec!["OPS".to_string(), "TRAIL".to_string(), "ZED".to_string()];
-        let select = app.world_mut().spawn((FormChoice::Project, ChoiceKeys(keys))).id();
+        let select = app.world_mut().spawn((FormChoice::Project, SelectKeys(keys))).id();
         app.world_mut().trigger(Picked { entity: select, index: 0 });
         let d = draft(&app);
         assert_eq!((d.project.as_str(), d.parent.as_str(), d.queue.as_str(), d.queued), ("OPS", "", "OPS-3", true));
@@ -1045,7 +1039,7 @@ mod tests {
         open_new_form(&mut app);
         app.world_mut().resource_mut::<Form>().open.as_mut().unwrap().draft.queued = true;
         let keys = vec!["TRAIL-102".to_string(), "TRAIL-685".to_string(), String::new()];
-        let select = app.world_mut().spawn((FormChoice::Queue, ChoiceKeys(keys))).id();
+        let select = app.world_mut().spawn((FormChoice::Queue, SelectKeys(keys))).id();
         app.world_mut().trigger(Picked { entity: select, index: 1 });
         assert_eq!((draft(&app).queue.as_str(), draft(&app).queued), ("TRAIL-685", true));
         app.world_mut().trigger(Picked { entity: select, index: 2 });

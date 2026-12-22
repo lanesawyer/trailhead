@@ -82,19 +82,6 @@ impl Options {
     }
 }
 
-/// Sets `key`'s filter from a dropdown's pick: row 0 is "all", the rest are `choices` in order. A row that isn't
-/// there leaves the filter alone.
-pub fn choose(filter: &mut Filter, key: FilterKey, choices: &[Choice], index: usize) {
-    match index {
-        0 => *filter.get_mut(key) = None,
-        i => {
-            if let Some(choice) = choices.get(i - 1) {
-                *filter.get_mut(key) = Some(choice.value.clone());
-            }
-        }
-    }
-}
-
 /// What a badge on a card says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeKind {
@@ -170,7 +157,7 @@ pub struct Card {
     /// `TRAIL-102` when this task is a subtask whose parent isn't in the same column (a nested card says it by
     /// sitting under its parent).
     pub parent: Option<String>,
-    /// 0 for a top-level card, 1 for a subtask shown under its parent in the same column.
+    /// 0 for a top-level card, one more than its parent's for a subtask shown under it in the same column.
     pub depth: usize,
     /// Priority, factory, grade, holder, changes requested, blockers, open questions and pictures, in that order,
     /// leaving out what the task doesn't have.
@@ -382,15 +369,11 @@ pub(crate) fn build_with(input: Input, filter: &Filter, nest: bool) -> BoardView
         let mut here: Vec<&Task> = shown.iter().copied().filter(|t| t.status == status).collect();
         // Urgent first, then by key number, so the order doesn't shuffle with every update.
         here.sort_by_key(|t| (t.priority, key_number(t.key.as_str()), t.key.clone()));
-        let ids: HashSet<Uuid> = here.iter().map(|t| t.id).collect();
-        let nested = |t: &Task| nest && t.parent_id.is_some_and(|p| ids.contains(&p));
-        let mut cards = Vec::new();
-        for t in here.iter().filter(|t| !nested(t)) {
-            cards.push(card(t, 0, true));
-            if nest {
-                cards.extend(here.iter().filter(|c| c.parent_id == Some(t.id)).map(|c| card(c, 1, false)));
-            }
-        }
+        let cards = if nest {
+            nested(&here).into_iter().map(|(t, depth)| card(t, depth, depth == 0)).collect()
+        } else {
+            here.iter().map(|t| card(t, 0, true)).collect()
+        };
         columns.push(Column { status, cards });
     }
 
@@ -420,6 +403,30 @@ pub(crate) fn build_with(input: Input, filter: &Filter, nest: bool) -> BoardView
         v
     };
     BoardView { columns, options: Options { projects, parents, holders } }
+}
+
+/// A column's tasks with each one's subtasks right after it, however deep, and how deep each is. Every task comes out
+/// exactly once: a loop of parents, which core doesn't allow, would still start at one of its own.
+fn nested<'a>(here: &[&'a Task]) -> Vec<(&'a Task, usize)> {
+    let ids: HashSet<Uuid> = here.iter().map(|t| t.id).collect();
+    let mut children: HashMap<Uuid, Vec<&Task>> = HashMap::new();
+    for &t in here {
+        if let Some(parent) = t.parent_id {
+            children.entry(parent).or_default().push(t);
+        }
+    }
+    let tops = here.iter().filter(|t| t.parent_id.is_none_or(|p| !ids.contains(&p)));
+    let (mut out, mut seen) = (Vec::new(), HashSet::new());
+    for &start in tops.chain(here) {
+        let mut todo = vec![(start, 0)];
+        while let Some((t, depth)) = todo.pop() {
+            if seen.insert(t.id) {
+                out.push((t, depth));
+                todo.extend(children.get(&t.id).into_iter().flatten().rev().map(|c| (*c, depth + 1)));
+            }
+        }
+    }
+    out
 }
 
 /// The badge of a task with unfinished blockers: how many, and on a hover which, `out_of_view` of them being
@@ -515,6 +522,22 @@ mod tests {
         let col = view.columns.iter().find(|c| c.status == Status::InProgress).unwrap();
         let parents: Vec<_> = col.cards.iter().map(|c| c.parent.as_deref()).collect();
         assert_eq!(parents, [None, Some("TRAIL-102"), None]);
+    }
+
+    #[test]
+    fn subtasks_nest_as_deep_as_they_go_and_every_task_shows_once() {
+        let order = |tasks: &[(&str, Option<&str>)]| {
+            let tasks = tasks.iter().map(|(id, parent)| task_json(json!({"id": id, "key": id, "parent_id": parent})));
+            let tasks = typed::<Task>(tasks.collect());
+            let here: Vec<&Task> = tasks.iter().collect();
+            nested(&here).into_iter().map(|(t, depth)| (t.key.to_string(), depth)).collect::<Vec<_>>()
+        };
+        let at = |key: &str, depth| (key.to_string(), depth);
+        assert_eq!(
+            order(&[("T-1", None), ("T-2", Some("T-1")), ("T-3", Some("T-2")), ("T-4", Some("T-1"))]),
+            [at("T-1", 0), at("T-2", 1), at("T-3", 2), at("T-4", 1)]
+        );
+        assert_eq!(order(&[("T-1", Some("T-2")), ("T-2", Some("T-1"))]), [at("T-1", 0), at("T-2", 1)], "a loop");
     }
 
     #[test]
@@ -987,21 +1010,5 @@ mod tests {
         assert_eq!(label.chars().count(), "TRAIL-685 ".len() + PARENT_TITLE_CHARS);
         assert!(label.ends_with('…'));
         assert_eq!(parent_label("TRAIL-9", ""), "TRAIL-9");
-    }
-
-    #[test]
-    fn choosing_a_row_sets_the_filter_and_row_zero_clears_it() {
-        let view = run(&Filter::default());
-        let projects = &view.options.projects;
-        let mut filter = Filter::default();
-        choose(&mut filter, FilterKey::Project, projects, 2);
-        assert_eq!(filter.project.as_deref(), Some("TRAIL"));
-        choose(&mut filter, FilterKey::Project, projects, 1);
-        assert_eq!(filter.project.as_deref(), Some("OPS"));
-        // A row past the list leaves it alone.
-        choose(&mut filter, FilterKey::Project, projects, 9);
-        assert_eq!(filter.project.as_deref(), Some("OPS"));
-        choose(&mut filter, FilterKey::Project, projects, 0);
-        assert_eq!(filter, Filter::default());
     }
 }

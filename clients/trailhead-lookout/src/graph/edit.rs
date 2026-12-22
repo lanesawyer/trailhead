@@ -19,8 +19,8 @@ use super::{GraphView, PlanNode};
 use crate::form::{FormState, lock_while_saving, on_modal_closed, update_message};
 use crate::inspector::describe;
 use crate::widgets::{
-    ButtonKind, Icon, Modal, ModalFocus, ModalSlots, Notice, SelectEdit, Tone, button, field, menu_item, notice,
-    open_modal, select, set_display, size, spawn_icon_menu, text, text_dim, text_input,
+    ButtonKind, Icon, Modal, ModalFocus, ModalSlots, Notice, SelectEdit, SelectKeys, Tone, button, field, menu_item,
+    notice, open_modal, select, set_display, size, spawn_icon_menu, text, text_dim, text_input,
 };
 
 /// The tasks of the plan `id` (a node) can be made to depend on: every other node it doesn't wait on yet and that
@@ -311,11 +311,12 @@ pub(super) fn fill_modal(
                 ("Add", ButtonKind::Primary)
             }
             PlanEdit::DependsOn(_) | PlanEdit::NoLongerDependsOn(_) => {
-                let names: Vec<String> =
-                    choices(&view, edit).iter().map(|n| format!("{} · {}", n.card.key, n.card.title)).collect();
+                let offered = choices(&view, edit);
+                let names: Vec<String> = offered.iter().map(|n| format!("{} · {}", n.card.key, n.card.title)).collect();
+                let ids: Vec<String> = offered.iter().map(|n| n.card.id.clone()).collect();
                 let label =
                     if matches!(edit, PlanEdit::DependsOn(_)) { "It waits on" } else { "It no longer waits on" };
-                let pick = bsn_list! { @select(names, Some(0), 8) EditPick };
+                let pick = bsn_list! { @select(names, Some(0), 8) EditPick SelectKeys({ ids }) };
                 commands.spawn_scene(field(label, pick)).insert(ChildOf(body));
                 ("Save", ButtonKind::Primary)
             }
@@ -340,7 +341,7 @@ pub(super) fn on_save(
     activate: On<Activate>,
     saves: Query<(), With<EditSave>>,
     fields: Query<(&EditField, &EditableText)>,
-    picks: Query<Entity, With<EditPick>>,
+    picks: Query<(Entity, &SelectKeys), With<EditPick>>,
     edit: SelectEdit,
     view: Res<GraphView>,
     connection: Res<State<Connection>>,
@@ -354,13 +355,14 @@ pub(super) fn on_save(
     let typed = |which: EditField| {
         fields.iter().find(|(f, _)| **f == which).map(|(_, t)| t.value().to_string()).unwrap_or_default()
     };
-    let picked = picks.iter().next().and_then(|p| edit.selected_rows(p).first().copied());
+    let picked = picks.iter().next().and_then(|(p, ids)| ids.0.get(*edit.selected_rows(p).first()?).cloned());
     let node = |id: &str| view.node(id).ok_or_else(|| "That task has left the plan.".to_string());
     let request = match &open {
         PlanEdit::Add => add_request(&view, &typed(EditField::Title), &typed(EditField::Description)),
         PlanEdit::DependsOn(id) | PlanEdit::NoLongerDependsOn(id) => node(id).and_then(|n| {
-            let other = picked.and_then(|at| choices(&view, &open).get(at).copied());
-            let other = other.ok_or_else(|| "Choose a task.".to_string())?;
+            let picked = picked.ok_or_else(|| "Choose a task.".to_string())?;
+            let other = choices(&view, &open).into_iter().find(|n| n.card.id == picked);
+            let other = other.ok_or_else(|| "The plan changed: that task can't be chosen now.".to_string())?;
             Ok(match open {
                 PlanEdit::DependsOn(_) => depend_request(&n.card.key, &other.card.key),
                 _ => undepend_request(&n.card.key, &other.card.key),

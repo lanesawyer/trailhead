@@ -25,6 +25,7 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::text::EditableText;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 
 use crate::buttons::{ButtonKind, button};
@@ -32,7 +33,7 @@ use crate::containers::row;
 use crate::input::{TextEntered, text_input_sized};
 use crate::notice::{Notice, Tone, notice};
 use crate::patch::{display, patch_node, set_text};
-use crate::select::{Picked, SelectEdit, select_toned};
+use crate::select::{Picked, SelectEdit, SelectOptions, select_toned};
 use crate::spacing::{extent, space};
 use crate::text::{Size, size, text, text_dim};
 use crate::theme::{TextTone, Token, token};
@@ -83,6 +84,9 @@ pub struct InlineText {
     error: String,
     /// What was typed in an edit that couldn't be saved, which the next edit starts from.
     draft: Option<String>,
+    /// The newest value from elsewhere, held back while the text is edited or saved.
+    latest: Option<String>,
+    locked: bool,
 }
 
 impl InlineText {
@@ -101,26 +105,46 @@ impl InlineText {
         &self.error
     }
 
-    /// Shows a value that came from elsewhere (someone else changed it). Ignored while it is being edited or saved, so
-    /// it doesn't take the words from under the typing.
+    /// Shows a value that came from elsewhere (someone else changed it). While the text is edited or saved it waits
+    /// until that is over, so it doesn't take the words from under the typing.
     pub fn set_value(&mut self, value: &str) {
-        if self.mode == InlineMode::Reading && self.value != value {
-            self.value = value.to_string();
+        self.latest = Some(value.to_string());
+        if self.mode == InlineMode::Reading {
+            self.read();
+        }
+    }
+
+    /// Whether a change can be saved now (not while offline). A locked text can't be opened; one already open stays
+    /// open with what is typed, and its Save waits.
+    pub fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
+    }
+
+    /// Whether the text is locked ([`InlineText::set_locked`]).
+    pub fn is_locked(&self) -> bool {
+        self.locked
+    }
+
+    /// Back to reading, showing the newest value.
+    fn read(&mut self) {
+        self.mode = InlineMode::Reading;
+        if let Some(latest) = self.latest.take() {
+            self.value = latest;
         }
     }
 
     /// The save went through: the new value stays.
     pub fn confirm(&mut self) {
         if self.mode == InlineMode::Saving {
-            self.mode = InlineMode::Reading;
+            self.read();
         }
     }
 
-    /// The save was refused: back to `old`, with `message` beside it.
+    /// The save was refused: back to `old`, or to a newer value that came meanwhile, with `message` beside it.
     pub fn fail(&mut self, old: impl Into<String>, message: impl Into<String>) {
         self.value = old.into();
         self.error = message.into();
-        self.mode = InlineMode::Reading;
+        self.read();
     }
 
     /// The save was refused but what was typed is worth keeping: back to `old` (which a newer value from elsewhere may
@@ -147,7 +171,7 @@ impl InlineText {
                 Some((old, new))
             }
             _ => {
-                self.mode = InlineMode::Reading;
+                self.read();
                 None
             }
         }
@@ -162,7 +186,12 @@ pub struct InlineField {
     selected: Option<usize>,
     mode: InlineMode,
     error: String,
+    /// The newest options, tones and choice from elsewhere, held back while a change is saved.
+    latest: Option<FieldChoices>,
 }
+
+/// A field's options, their tones and the one chosen.
+type FieldChoices = (Vec<String>, Vec<Option<Token>>, Option<usize>);
 
 impl InlineField {
     /// The index of the option shown: while saving, the one being saved.
@@ -181,29 +210,34 @@ impl InlineField {
     }
 
     /// Shows a choice that came from elsewhere, and new options in their tones (as [`inline_field`] takes them).
-    /// Ignored while it is being saved.
+    /// While a change is being saved they wait until it is answered.
     pub fn set(&mut self, options: Vec<String>, tones: Vec<Option<Token>>, selected: Option<usize>) {
-        if self.mode == InlineMode::Reading
-            && (self.options != options || self.tones != tones || self.selected != selected)
-        {
-            self.options = options;
-            self.tones = tones;
-            self.selected = selected;
+        self.latest = Some((options, tones, selected));
+        if self.mode == InlineMode::Reading {
+            self.read();
         }
     }
 
     /// The save went through: the choice stays.
     pub fn confirm(&mut self) {
         if self.mode == InlineMode::Saving {
-            self.mode = InlineMode::Reading;
+            self.read();
         }
     }
 
-    /// The save was refused: back to `old`, with `message` beside it.
+    /// The save was refused: back to `old`, or to a newer choice that came meanwhile, with `message` beside it.
     pub fn fail(&mut self, old: Option<usize>, message: impl Into<String>) {
         self.selected = old;
         self.error = message.into();
+        self.read();
+    }
+
+    /// Back to reading, showing the newest choice.
+    fn read(&mut self) {
         self.mode = InlineMode::Reading;
+        if let Some((options, tones, selected)) = self.latest.take() {
+            (self.options, self.tones, self.selected) = (options, tones, selected);
+        }
     }
 }
 
@@ -377,7 +411,7 @@ fn open_edit(click: On<PointerClick>, mut open: Opening) {
 fn begin_edit(start: Entity, open: &mut Opening) {
     let Some(root) = root_of(start, &open.parents, &open.roots) else { return };
     let Ok(mut text) = open.texts.get_mut(root) else { return };
-    if text.mode != InlineMode::Reading {
+    if text.mode != InlineMode::Reading || text.locked {
         return;
     }
     text.mode = InlineMode::Editing;
@@ -440,7 +474,7 @@ fn on_entered(
     }
     let Some(root) = root_of(entered.entity, &parents, &roots) else { return };
     let Ok(mut text) = texts.get_mut(root) else { return };
-    if text.mode != InlineMode::Editing || text.multiline {
+    if text.mode != InlineMode::Editing || text.multiline || text.locked {
         return;
     }
     end_edit(root, &mut text, Some(entered.value.clone()), &mut focus, &mut commands);
@@ -463,6 +497,7 @@ fn on_action(
     let Some(root) = root_of(pressed.entity, &parents, &roots) else { return };
     let Ok(mut text) = texts.get_mut(root) else { return };
     let draft = match action {
+        EditAction::Save if text.locked => return,
         EditAction::Cancel => None,
         EditAction::Save => {
             children.iter_descendants(root).find_map(|e| inputs.get(e).ok()).map(|i| i.value().to_string())
@@ -488,9 +523,12 @@ fn end_edit(
     focus.clear();
 }
 
-/// A pick in an inline field's select: a different option is a change, the same one is nothing.
+/// A pick in an inline field's select: a different option is a change, the same one is nothing. The select keeps its
+/// rows while its popup is open, so the field's options may have changed under it: the pick is the option whose words
+/// were picked, wherever it is now.
 fn on_picked(
     picked: On<Picked>,
+    drawn: Query<&SelectOptions>,
     parents: Query<&ChildOf>,
     roots: Roots,
     mut fields: Query<&mut InlineField>,
@@ -498,13 +536,21 @@ fn on_picked(
 ) {
     let Some(root) = root_of(picked.entity, &parents, &roots) else { return };
     let Ok(mut field) = fields.get_mut(root) else { return };
-    if field.mode != InlineMode::Reading || field.selected == Some(picked.index) {
+    if field.mode != InlineMode::Reading {
+        return;
+    }
+    let Some(words) = drawn.get(picked.entity).ok().and_then(|o| o.0.get(picked.index)) else { return };
+    let Some(new) = field.options.iter().position(|o| o == words) else {
+        field.error = format!("{words} can no longer be picked.");
+        return;
+    };
+    if field.selected == Some(new) {
         return;
     }
     field.error.clear();
-    let old = field.selected.replace(picked.index);
+    let old = field.selected.replace(new);
     field.mode = InlineMode::Saving;
-    commands.trigger(InlineChosen { entity: root, old, new: picked.index });
+    commands.trigger(InlineChosen { entity: root, old, new });
 }
 
 /// Draws each inline widget from its state, in place: shows the value or the editor, the hint, "Saving…" and the
@@ -518,7 +564,8 @@ fn sync_inline(
     inputs: Query<Ref<EditableText>, With<InlineInput>>,
     mut parts: Query<(&Part, &mut Node, Option<&mut Text>, Option<&TextTone>)>,
     mut notices: Query<(&Part, &mut Notice)>,
-    selects: Query<(), With<crate::select::SelectOptions>>,
+    selects: Query<(), With<SelectOptions>>,
+    actions: Query<(&EditAction, Has<InteractionDisabled>)>,
     mut select_edit: SelectEdit,
     mut retry: Local<Vec<Entity>>,
     mut commands: Commands,
@@ -528,6 +575,17 @@ fn sync_inline(
         let editing = text.mode == InlineMode::Editing;
         if !(text.is_changed() || editing) {
             continue;
+        }
+        for part in children.iter_descendants(root) {
+            match actions.get(part) {
+                Ok((EditAction::Save, false)) if text.locked => {
+                    commands.entity(part).insert(InteractionDisabled);
+                }
+                Ok((EditAction::Save, true)) if !text.locked => {
+                    commands.entity(part).remove::<InteractionDisabled>();
+                }
+                _ => {}
+            }
         }
         let input = children.iter_descendants(root).find_map(|e| inputs.get(e).ok());
         if !text.is_changed() && !input.as_ref().is_some_and(|i| i.is_changed()) {
@@ -687,6 +745,10 @@ mod tests {
 
     fn type_in(app: &mut App, input: Entity, value: &str) {
         app.world_mut().get_mut::<EditableText>(input).unwrap().editor_mut().set_text(value);
+    }
+
+    fn typed(app: &App, input: Entity) -> String {
+        app.world().get::<EditableText>(input).unwrap().value().to_string()
     }
 
     fn press(app: &mut App, input: Entity, key_code: KeyCode, logical_key: Key) {
@@ -934,6 +996,52 @@ mod tests {
     }
 
     #[test]
+    fn a_value_from_elsewhere_waits_for_the_edit_to_end() {
+        let mut app = app();
+        let (root, input) = text(&mut app, "old", 1.0);
+        click(&mut app, root);
+        type_in(&mut app, input, "mine");
+        app.world_mut().get_mut::<InlineText>(root).unwrap().set_value("theirs");
+        settle(&mut app);
+        assert_eq!((mode(&app, root), typed(&app, input)), (InlineMode::Editing, "mine".to_string()));
+        escape(&mut app, input);
+        assert_eq!(app.world().get::<InlineText>(root).unwrap().value(), "theirs");
+
+        // A save that is refused goes back to the newest value, not the one the edit began from.
+        click(&mut app, root);
+        type_in(&mut app, input, "mine");
+        enter(&mut app, input);
+        let mut t = app.world_mut().get_mut::<InlineText>(root).unwrap();
+        t.set_value("newer");
+        t.fail("theirs", "no");
+        assert_eq!(t.value(), "newer");
+    }
+
+    #[test]
+    fn a_locked_text_keeps_what_is_typed_and_saves_once_unlocked() {
+        let mut app = app();
+        let (root, input) = text(&mut app, "old", 1.0);
+        let lock = |app: &mut App, locked| {
+            app.world_mut().get_mut::<InlineText>(root).unwrap().set_locked(locked);
+            settle(app);
+        };
+        click(&mut app, root);
+        type_in(&mut app, input, "new");
+        lock(&mut app, true);
+        enter(&mut app, input);
+        press_button(&mut app, EditAction::Save);
+        assert_eq!((mode(&app, root), typed(&app, input)), (InlineMode::Editing, "new".to_string()));
+        lock(&mut app, false);
+        press_button(&mut app, EditAction::Save);
+        assert_eq!(app.world().resource::<Edits>().0.len(), 1);
+
+        app.world_mut().get_mut::<InlineText>(root).unwrap().confirm();
+        lock(&mut app, true);
+        click(&mut app, root);
+        assert_eq!(mode(&app, root), InlineMode::Reading, "and it can't be opened while locked");
+    }
+
+    #[test]
     fn an_empty_text_shows_its_hint() {
         let mut app = app();
         let (root, _) = text(&mut app, "", 4.0);
@@ -955,6 +1063,28 @@ mod tests {
         let _ = root;
         app.world_mut().trigger(Picked { entity: select, index });
         settle(app);
+    }
+
+    /// The popup keeps its rows while it is open, so a pick from it must mean what it said.
+    #[test]
+    fn a_pick_means_the_words_picked_when_the_options_changed_under_it() {
+        let mut app = app();
+        let root = field(&mut app);
+        let words = |w: &[&str]| w.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        // The options change, and the pick arrives before the select has taken them.
+        let change = |app: &mut App, options: &[&str], index| {
+            let select = app.world_mut().query_filtered::<Entity, With<SelectOptions>>().single(app.world()).unwrap();
+            app.world_mut().get_mut::<InlineField>(root).unwrap().set(words(options), vec![], Some(0));
+            app.world_mut().trigger(Picked { entity: select, index });
+            app.world_mut().flush();
+        };
+        change(&mut app, &["Todo", "Done"], 1);
+        assert!(app.world().resource::<Choices>().0.is_empty(), "Doing is gone");
+        let f = app.world().get::<InlineField>(root).unwrap();
+        assert_eq!((f.selected(), f.error()), (Some(0), "Doing can no longer be picked."));
+        change(&mut app, &["Todo", "Done"], 2);
+        let chosen = &app.world().resource::<Choices>().0;
+        assert_eq!((chosen.len(), chosen[0].new), (1, 1), "Done, where it is now");
     }
 
     const DOING: Token = Token::new("test.doing");

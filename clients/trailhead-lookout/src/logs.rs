@@ -13,8 +13,8 @@ use bevy::ui_widgets::{Activate, ControlOrientation};
 use trailhead_factory::logs::{LogLevel, LogLine};
 
 use crate::widgets::{
-    ButtonKind, Icon, Keyed, Picked, SelectEdit, Token, button, field, row, scroll_body, scroll_frame, scrollbar,
-    select, set_display, set_text, size, space, text_mono, text_toned, token,
+    ButtonKind, Icon, Keyed, Picked, SelectEdit, SelectOptions, Token, button, field, row, scroll_body, scroll_frame,
+    scrollbar, select, set_display, set_text, size, space, text_mono, text_toned, token,
 };
 
 /// How many lines are kept; past this the oldest are dropped.
@@ -356,8 +356,7 @@ fn sync_stream(
 fn on_pick(
     picked: On<Picked>,
     levels: Query<(), With<LevelSelect>>,
-    tasks: Query<(), With<TaskSelect>>,
-    state: Res<LogState>,
+    tasks: Query<&SelectOptions, With<TaskSelect>>,
     mut filter: ResMut<LogFilter>,
 ) {
     if levels.contains(picked.entity) {
@@ -366,9 +365,9 @@ fn on_pick(
         {
             filter.level = *level;
         }
-    } else if tasks.contains(picked.entity) {
-        let options = task_options(&state, &filter);
-        let task = if picked.index == 0 { None } else { options.get(picked.index).cloned() };
+    } else if let Ok(rows) = tasks.get(picked.entity) {
+        // The rows as drawn: a line for another task may have come in since the dropdown was opened.
+        let task = if picked.index == 0 { None } else { rows.0.get(picked.index).cloned() };
         if filter.task != task {
             filter.task = task;
         }

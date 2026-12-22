@@ -222,7 +222,8 @@ pub use search::{
     ClearSearch, SearchField, SearchHint, matches_search, spawn_search_field, spawn_search_field_filling,
 };
 pub use select::{
-    Picked, SelectEdit, SelectHint, SelectIcons, SelectOptions, SelectTones, select, select_iconed, select_toned,
+    Picked, SelectEdit, SelectHint, SelectIcons, SelectKeys, SelectOptions, SelectTones, select, select_iconed,
+    select_toned,
 };
 pub use settings::{
     SettingNote, SettingWords, SettingsHeading, SettingsSection, SettingsTabs, setting, setting_toggle, settings_page,

@@ -46,8 +46,8 @@ pub(super) enum Block {
     /// can't when it can't).
     Composer { answering: Option<String>, live: bool, aside: Option<Result<(), String>>, note: Option<Control> },
     /// The title or the description, edited where it is read. Its key doesn't hold the words, so an edit in progress
-    /// survives a change from elsewhere.
-    Inline { field: Field, value: String },
+    /// survives a change from elsewhere, and going offline, which only locks it.
+    Inline { field: Field, value: String, live: bool },
     /// A sidebar field picked from a dropdown where it is read: `options[i]` is shown for what `statuses[i]` (status)
     /// or the field's scale (priority, grade) means, in `tones[i]`, the color it has everywhere else.
     Choice {
@@ -235,25 +235,10 @@ pub(super) fn layout_task(
 
     let mut main: Plan = Vec::new();
     let key = key_of(view);
-    let (title, description) = if live {
-        (
-            ("m/title/edit".to_string(), Block::Inline { field: Field::Title, value: facts.title.clone() }),
-            (
-                "m/description/edit".to_string(),
-                Block::Inline { field: Field::Description, value: facts.description.clone() },
-            ),
-        )
-    } else {
-        let description = if facts.description.is_empty() {
-            text_block("No description", size::BODY, Tone::Dim)
-        } else {
-            text_block(&facts.description, size::BODY, Tone::Body)
-        };
-        (
-            ("m/title/text".to_string(), text_block(&facts.title, size::TITLE, Tone::Body)),
-            ("m/description/text".to_string(), description),
-        )
-    };
+    // Kept while offline, locked: a blip must not take what is being typed.
+    let text = |field, value: &String| Block::Inline { field, value: value.clone(), live };
+    let title = ("m/title/edit".to_string(), text(Field::Title, &facts.title));
+    let description = ("m/description/edit".to_string(), text(Field::Description, &facts.description));
     add(&mut main, "m/title", "", vec![title]);
     add(&mut main, "m/description", "", vec![description]);
     let mut rows: Vec<(String, Block)> = facts
@@ -700,7 +685,7 @@ pub(super) fn spawn_block(
             item
         }
         Block::Composer { answering, note, .. } => spawn_composer(commands, controls, subject, answering, note),
-        Block::Inline { field, value } => {
+        Block::Inline { field, value, .. } => {
             let (hint, lines, font) = match field {
                 Field::Title => ("Add a title", 1.0, size::TITLE),
                 _ => ("Add a description", DESCRIPTION_LINES, size::BODY),
@@ -798,12 +783,11 @@ pub(super) fn dress(
     for entity in todo {
         let Ok((Shown(block), parts)) = shown.get(entity) else { continue };
         match block {
-            // A value from elsewhere; the widget leaves it alone while it is being edited or saved.
-            Block::Inline { value, .. } => {
-                if let Ok(mut t) = inline.get_mut(entity)
-                    && t.value() != value
-                {
+            // A value from elsewhere, which the widget holds back while it is being edited or saved.
+            Block::Inline { value, live, .. } => {
+                if let Ok(mut t) = inline.get_mut(entity) {
                     t.set_value(value);
+                    t.set_locked(!live);
                 }
                 continue;
             }
@@ -864,13 +848,13 @@ pub(super) fn dress(
             }
             Block::Move { statuses, note } => {
                 if let Some(picker) = parts.select {
-                    if let Ok(mut m) = moves.get_mut(picker)
+                    // What the rows mean changes only with the rows, which stay while the popup is open.
+                    if !edit.set(picker, &status_labels(statuses), Some(0)) {
+                        again.push(entity);
+                    } else if let Ok(mut m) = moves.get_mut(picker)
                         && m.statuses != *statuses
                     {
                         m.statuses = statuses.clone();
-                    }
-                    if !edit.set(picker, &status_labels(statuses), Some(0)) {
-                        again.push(entity);
                     }
                 }
                 if let Some(n) = parts.note {

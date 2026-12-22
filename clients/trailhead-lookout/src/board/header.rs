@@ -4,15 +4,11 @@ use super::*;
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct FilterSelect(pub FilterKey);
 
-pub(super) fn on_pick(
-    pick: On<Picked>,
-    selects: Query<&FilterSelect>,
-    view: Res<BoardView>,
-    mut filter: ResMut<Filter>,
-) {
-    let Ok(&FilterSelect(key)) = selects.get(pick.entity) else { return };
+pub(super) fn on_pick(pick: On<Picked>, selects: Query<(&FilterSelect, &SelectKeys)>, mut filter: ResMut<Filter>) {
+    let Ok((&FilterSelect(key), keys)) = selects.get(pick.entity) else { return };
+    let Some(value) = keys.0.get(pick.index) else { return };
     let mut next = filter.clone();
-    choose(&mut next, key, view.options.of(key), pick.index);
+    *next.get_mut(key) = (!value.is_empty()).then(|| value.clone());
     filter.set_if_neq(next);
 }
 
@@ -48,13 +44,19 @@ pub(super) fn on_toggle_closed(
 #[derive(Component)]
 pub(super) struct HeaderBar;
 
-/// The names a filter dropdown lists, and which is chosen. A chosen value that is no longer offered shows as "all".
-pub(super) fn select_state(key: FilterKey, filter: &Filter, options: &Options) -> (Vec<String>, Option<usize>) {
+/// The names a filter dropdown lists, the values they stand for ("" for "all"), and which is chosen. A chosen value that is no longer offered shows as "all".
+pub(super) fn select_state(
+    key: FilterKey,
+    filter: &Filter,
+    options: &Options,
+) -> (Vec<String>, Vec<String>, Option<usize>) {
     let choices = options.of(key);
     let mut names = vec!["all".to_string()];
     names.extend(choices.iter().map(|c| c.label.clone()));
+    let mut values = vec![String::new()];
+    values.extend(choices.iter().map(|c| c.value.clone()));
     let at = filter.get(key).as_ref().and_then(|v| choices.iter().position(|c| &c.value == v)).map_or(0, |i| i + 1);
-    (names, Some(at))
+    (names, values, Some(at))
 }
 
 pub(super) fn factory_caption(filter: &Filter) -> String {
@@ -76,8 +78,8 @@ pub(super) fn dress_header(
 ) {
     for bar in &bar {
         for key in FilterKey::ALL {
-            let (names, at) = select_state(key, &filter, &view.options);
-            let control = bsn_list! { @select(names, at, 8) FilterSelect({ key }) };
+            let (names, values, at) = select_state(key, &filter, &view.options);
+            let control = bsn_list! { @select(names, at, 8) FilterSelect({ key }) SelectKeys({ values }) };
             commands.queue_spawn_scene(field(key.name(), control)).insert(ChildOf(bar));
         }
         commands
@@ -115,8 +117,8 @@ pub(super) fn update_header(
     }
     let mut settled = true;
     for (select, FilterSelect(key)) in &selects {
-        let (names, at) = select_state(*key, &filter, &view.options);
-        settled &= edit.set(select, &names, at);
+        let (names, values, at) = select_state(*key, &filter, &view.options);
+        settled &= edit.set_keyed(select, &names, &values, at);
     }
     buttons.set_caption(*toggle, &closed_caption(&filter));
     buttons.set_caption(*factory_toggle, &factory_caption(&filter));
@@ -134,10 +136,14 @@ mod tests {
     fn picking_a_dropdown_option_sets_the_filter() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins).add_plugins(BoardPlugin);
-        *app.world_mut().resource_mut::<BoardView>() = run(&Filter::default());
-        let parent = app.world_mut().spawn(FilterSelect(FilterKey::Parent)).id();
+        let (_, values, _) = select_state(FilterKey::Parent, &Filter::default(), &run(&Filter::default()).options);
+        // What the board offers by now is another list: the pick is read as the dropdown was drawn.
+        app.world_mut().resource_mut::<BoardView>().options = Options::default();
+        let parent = app.world_mut().spawn((FilterSelect(FilterKey::Parent), SelectKeys(values))).id();
         app.world_mut().trigger(Picked { entity: parent, index: 2 });
         assert_eq!(app.world().resource::<Filter>().parent.as_deref(), Some("TRAIL-103"));
+        app.world_mut().trigger(Picked { entity: parent, index: 9 });
+        assert_eq!(app.world().resource::<Filter>().parent.as_deref(), Some("TRAIL-103"), "no such row");
         app.world_mut().trigger(Picked { entity: parent, index: 0 });
         assert_eq!(app.world().resource::<Filter>().parent, None);
     }

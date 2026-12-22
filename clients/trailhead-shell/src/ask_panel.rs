@@ -13,9 +13,11 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, RequestClose, ValueChange};
+use trailhead_model::shell::AskTarget;
 use trailhead_ui::{
-    ButtonKind, InitialText, Modal, ModalFocus, ModalLocked, ModalSlots, Notice, Picked, SelectEdit, Tone, button,
-    display, field, notice, select, set_display, set_text, setting_toggle, size, space, text, text_dim, text_input,
+    ButtonKind, InitialText, Modal, ModalFocus, ModalLocked, ModalSlots, Notice, Picked, SelectEdit, SelectKeys, Tone,
+    button, display, field, notice, select, set_display, set_text, setting_toggle, size, space, text, text_dim,
+    text_input,
 };
 
 use crate::ask::{
@@ -144,15 +146,16 @@ fn on_act(activate: On<Activate>, acts: Query<&AskAct>, mut commands: Commands) 
     }
 }
 
-fn on_pick(pick: On<Picked>, parts: Query<&AskPart>, askable: Res<Askable>, mut form: ResMut<AskForm>) {
+fn on_pick(pick: On<Picked>, parts: Query<(&AskPart, Option<&SelectKeys>)>, mut form: ResMut<AskForm>) {
     match parts.get(pick.entity) {
-        Ok(AskPart::About) => {
-            let about = About::at(pick.index, askable.targets());
+        Ok((AskPart::About, Some(projects))) => {
+            let Some(project) = projects.0.get(pick.index) else { return };
+            let about = About::Change(Some(project.clone()));
             if form.about != about {
                 form.about = about;
             }
         }
-        Ok(AskPart::Model) => {
+        Ok((AskPart::Model, _)) => {
             let model = model_at(pick.index);
             if form.model != model {
                 form.model = model;
@@ -194,6 +197,11 @@ fn fill_panel(
     }
 }
 
+/// The projects the app dropdown's rows stand for.
+fn project_keys(targets: &[AskTarget]) -> Vec<String> {
+    targets.iter().map(|t| t.project.clone()).collect()
+}
+
 /// A column of the form's rows, `space::ROWS` apart.
 fn column(part: AskPart) -> (Node, AskPart) {
     (Node { flex_direction: FlexDirection::Column, row_gap: px(space::ROWS), ..default() }, part)
@@ -203,7 +211,8 @@ fn column(part: AskPart) -> (Node, AskPart) {
 fn fill_change(commands: &mut Commands, body: Entity, form: &AskForm, askable: &Askable) {
     let targets = askable.targets();
     let (choices, chosen) = (options(targets), form.about.index(targets));
-    let about = bsn_list! { @select(choices, chosen, VISIBLE_CHOICES) AskPart::About };
+    let projects = project_keys(targets);
+    let about = bsn_list! { @select(choices, chosen, VISIBLE_CHOICES) AskPart::About SelectKeys({ projects }) };
     commands.spawn_scene(field("App", about)).insert(ChildOf(body));
     spawn_text(commands, body, HINT, form);
     let plan = setting_toggle(PLAN, PLAN_NOTE, form.plan, bsn! { AskPart::Plan });
@@ -303,7 +312,9 @@ fn show_choice(
     *pending = false;
     for (entity, part) in &parts {
         match part {
-            AskPart::About => *pending |= !edit.set(entity, &choices, chosen),
+            AskPart::About => {
+                *pending |= !edit.set_keyed(entity, &choices, &project_keys(targets), chosen);
+            }
             AskPart::Model => *pending |= !edit.set(entity, &models, Some(model)),
             AskPart::ModelRow => set_display(&mut nodes, entity, form.planned()),
             _ => {}

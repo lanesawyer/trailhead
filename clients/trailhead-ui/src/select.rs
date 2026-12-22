@@ -7,7 +7,9 @@
 //! words, and before the caption the icon of the option chosen.
 //!
 //! The caption stays on one line, cut off with an ellipsis at the select's width, so a long option doesn't wrap the
-//! row it sits in. A select with a [`SelectHint`] beside it says the hint, dim, while none of its options is chosen.
+//! row it sits in. A select whose options come from data that changes has [`SelectKeys`] beside it, and is changed with
+//! [`SelectEdit::set_keyed`]: its rows stay as they were while its popup is open, so a pick is read through the keys
+//! they were drawn with, never through the data as it is by then. A select with a [`SelectHint`] beside it says the hint, dim, while none of its options is chosen.
 
 use bevy::ecs::system::SystemParam;
 use bevy::feathers::controls::{FeathersListRow, FeathersMenuButton, FeathersMenuPopup, FeathersSelect, OptionIndex};
@@ -28,7 +30,8 @@ use crate::truncate::truncate_to_width;
 pub struct Picked {
     /// The select's or the button group's root.
     pub entity: Entity,
-    /// The option picked, counting from 0 in the order the options were given.
+    /// The option picked, counting from 0 in the order the options were given. For options that can change, look it up
+    /// in the select's [`SelectKeys`].
     pub index: usize,
 }
 
@@ -377,6 +380,11 @@ fn pick(change: On<ValueChange<Entity>>, rows: Query<&OptionIndex>, mut commands
 #[derive(Component, Clone, PartialEq, Debug, Default)]
 pub struct SelectOptions(pub Vec<String>);
 
+/// What each of a select's options stands for (a task's id, a project's key), in the options' order. It changes only
+/// with the rows ([`SelectEdit::set_keyed`]), so `keys.0.get(picked.index)` is what the person saw when they picked.
+#[derive(Component, Clone, PartialEq, Eq, Debug, Default)]
+pub struct SelectKeys(pub Vec<String>);
+
 /// Changes a spawned select in place: which row is selected, and its rows when its options changed. The select, its
 /// popup and everything around it stay the same entities, so a select you just used is not despawned under you.
 #[derive(SystemParam)]
@@ -384,6 +392,7 @@ pub struct SelectEdit<'w, 's> {
     options: Query<'w, 's, &'static SelectOptions>,
     tones: Query<'w, 's, &'static SelectTones>,
     icons: Query<'w, 's, &'static SelectIcons>,
+    keys: Query<'w, 's, &'static SelectKeys>,
     children: Query<'w, 's, &'static Children>,
     rows: Query<'w, 's, (&'static OptionIndex, Has<Selected>)>,
     areas: Query<'w, 's, (), With<ScrollArea>>,
@@ -434,6 +443,17 @@ impl SelectEdit<'_, '_> {
     pub fn set(&mut self, select: Entity, options: &[String], selected: Option<usize>) -> bool {
         let tones = self.tones.get(select).map(|t| t.0.clone()).unwrap_or_default();
         self.set_toned(select, options, &tones, selected)
+    }
+
+    /// [`SelectEdit::set`] for a select with [`SelectKeys`]: the keys change with the rows, or not at all.
+    pub fn set_keyed(&mut self, select: Entity, options: &[String], keys: &[String], selected: Option<usize>) -> bool {
+        if !self.set(select, options, selected) {
+            return false;
+        }
+        if self.keys.get(select).map(|k| k.0.as_slice()) != Ok(keys) {
+            self.commands.entity(select).insert(SelectKeys(keys.to_vec()));
+        }
+        true
     }
 
     /// [`SelectEdit::set`] for a [`select_toned`], whose options' tones may change with them.
