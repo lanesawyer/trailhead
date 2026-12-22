@@ -18,8 +18,6 @@ pub enum Action {
     Undo,
     /// Revert what the holder (an agent id) did in the last `n` hours.
     Revert(i64),
-    /// Set the task's grade; none clears it.
-    Grade(Option<Grade>),
     /// What the task modal's comment box sends: only the key of its control, since the box builds its own request.
     Comment,
     /// The key of the one control the task modal's ⋯ menu shares, so the last item's answer shows beside the menu.
@@ -38,21 +36,11 @@ impl Action {
             Action::Undo => "undo last change".into(),
             // The window is a dropdown beside the button, so the caption does not name it.
             Action::Revert(_) => "revert since".into(),
-            Action::Grade(Some(g)) => format!("grade {g}"),
-            Action::Grade(None) => "clear grade".into(),
             Action::Comment => "comment".into(),
             Action::Menu => "more".into(),
             Action::SetAside => "set aside".into(),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Question {
-    /// The task's key, which the answer form needs.
-    pub key: String,
-    pub id: String,
-    pub body: String,
 }
 
 /// A task's PR as the `factory` metadata describes it.
@@ -76,9 +64,8 @@ pub struct PrPanel {
 pub struct InspectorView {
     pub subject: Subject,
     pub title: String,
-    /// Plain lines under the title: status, holder, run.
+    /// What an agent holds, as lines; none for a task, whose [`TaskFacts`] say it.
     pub lines: Vec<String>,
-    pub questions: Vec<Question>,
     pub pr: Option<PrPanel>,
     /// Shown instead of a merge control: who finishes the task.
     pub merge_note: Option<String>,
@@ -94,7 +81,7 @@ pub struct InspectorView {
     /// Whether the answer form offers to set the task aside, and why it can't when it can't; none for a task that
     /// isn't the factory's, or is finished.
     pub aside: Option<Result<(), String>>,
-    /// What the task modal shows beyond the panel's lines; none for an agent.
+    /// What the task modal shows; none for an agent.
     pub task: Option<TaskFacts>,
 }
 
@@ -316,7 +303,6 @@ pub fn build(
                 subject: subject.clone(),
                 title: name,
                 lines,
-                questions: Vec::new(),
                 pr: None,
                 merge_note: None,
                 status: None,
@@ -341,30 +327,6 @@ pub fn build(
             let run = RunRecord::of(task).ok();
             let holder = live_claims(input.claims, input.now).get(&task.id).map(|c| c.holder_id);
             let holder_agent = holder.and_then(agent_name);
-
-            let mut lines = Vec::new();
-            match (&holder_agent, holder) {
-                (Some(name), _) => lines.push(format!("held by {name}")),
-                (None, Some(h)) => lines.push(format!("held by {}", h.to_string().chars().take(8).collect::<String>())),
-                (None, None) => {}
-            }
-            if let Some(run) = &run
-                && let Some(sandbox) = &run.sandbox
-            {
-                let attempt = run.attempt.map_or(String::new(), |a| format!(", attempt {a}"));
-                lines.push(format!("run: {sandbox}{attempt}"));
-            }
-
-            let mut questions: Vec<&Comment> = input
-                .comments
-                .iter()
-                .filter(|c| c.task_id == task.id && c.kind == CommentKind::Question && c.resolved_at.is_none())
-                .collect();
-            questions.sort_by_key(|c| c.created_at);
-            let questions: Vec<Question> = questions
-                .into_iter()
-                .map(|q| Question { key: task.key.0.clone(), id: q.id.to_string(), body: q.body.clone() })
-                .collect();
 
             let pr = run.as_ref().and_then(pr_panel);
             let moves = status_moves(status, is_factory);
@@ -393,7 +355,6 @@ pub fn build(
                 actions.push(Action::Cancel);
             }
             actions.extend(moves);
-            actions.extend(questions.iter().map(|q| Action::Resolve(q.id.clone())));
             // Among a parked factory task's actions; the answer form offers it too.
             if is_factory && status == Status::NeedsInput {
                 actions.push(Action::SetAside);
@@ -407,8 +368,7 @@ pub fn build(
             Some(InspectorView {
                 subject: subject.clone(),
                 title: format!("{} {}", task.key, task.title),
-                lines,
-                questions,
+                lines: Vec::new(),
                 pr,
                 merge_note,
                 status: Some(status),
@@ -595,7 +555,6 @@ pub fn plan(
             Request::new(update(TaskUpdate { status: Some(Status::Cancelled), ..Default::default() }), version)
         }
         Action::Status(st) => Request::new(update(TaskUpdate { status: Some(*st), ..Default::default() }), version),
-        Action::Grade(g) => Request::new(update(TaskUpdate { grade: Some(*g), ..Default::default() }), version),
         Action::Resolve(comment) => Request::new(Call::ResolveComment { id: comment.clone(), answer: None }, None),
         Action::SetAside => Request::new(Call::SetAside { key, note: None }, None),
         Action::Comment | Action::Menu => return None,
@@ -731,27 +690,6 @@ mod tests {
     }
 
     #[test]
-    fn the_status_line_shows_only_when_the_move_dropdown_does_not() {
-        let f = fixture();
-        let mut view = build(f.input(), &latest(), &Subject::Task(sid("t7")), Fetched::default()).unwrap();
-        assert!(!view.lines.iter().any(|l| l.starts_with("status:")));
-        let shows_status = |view: &InspectorView, live: bool| -> bool {
-            let plan = layout(view, live, "offline", 0, &[], &|_| None);
-            plan.iter()
-                .flat_map(|(_, items)| items)
-                .any(|(_, b)| matches!(b, Block::Text { text, .. } if text.starts_with("status:")))
-        };
-
-        view.actions.retain(|a| !matches!(a, Action::Status(_)));
-        assert!(shows_status(&view, true), "a live task with no status moves says its status");
-        assert!(shows_status(&view, false), "offline says its status");
-
-        view.actions.push(Action::Status(Status::Cancelled));
-        assert!(!shows_status(&view, true), "the move dropdown shows the status when it is drawn");
-        assert!(shows_status(&view, false), "offline has no dropdown, with moves or without");
-    }
-
-    #[test]
     fn the_prs_grade_is_a_toned_badge_and_not_part_of_its_state_text() {
         let f = fixture();
         let view = build(f.input(), &latest(), &Subject::Task(sid("t7")), Fetched::default()).unwrap();
@@ -759,7 +697,7 @@ mod tests {
         assert_eq!(view.pr.as_ref().unwrap().grade, Some(g));
         let facts = view.task.clone().unwrap();
         let (main, side) = layout_task(&view, &facts, true, "offline", &[], None, &|_| None);
-        let plans = [layout(&view, true, "offline", 0, &[], &|_| None), main, side];
+        let plans = [main, side];
         let mut seen = 0;
         for plan in &plans {
             let items: Vec<&(String, Block)> =
@@ -774,7 +712,7 @@ mod tests {
             let Block::Text { text, .. } = &state.1 else { panic!("pr/state is text") };
             assert_eq!(text, "open");
         }
-        assert_eq!(seen, 2, "both layouts show the PR");
+        assert_eq!(seen, 1, "the PR shows once");
     }
 
     #[test]
@@ -791,8 +729,6 @@ mod tests {
         let f = fixture();
         let v = build(f.input(), &latest(), &Subject::Task(sid("t7")), Fetched::default()).unwrap();
         assert_eq!(v.title, "TRAIL-7 do it");
-        assert!(v.lines.contains(&"held by factory/trail-7-a1".to_string()));
-        assert!(v.lines.contains(&"run: trail-7-a1, attempt 2".to_string()));
         let pr = v.pr.unwrap();
         assert_eq!((pr.url.as_str(), pr.number, pr.state.as_str()), ("https://github.com/o/r/pull/12", 12, "open"));
         assert_eq!(
@@ -804,8 +740,7 @@ mod tests {
         assert!(note.contains("Merge on GitHub") && note.ends_with(DONE_LEAVES_PR_OPEN), "{note}");
         assert!(v.actions.contains(&Action::Status(Status::Done)), "a person may finish it by hand (TRAIL-1618)");
         assert_eq!(v.done_hint, None);
-        assert_eq!(v.questions.len(), 1);
-        for want in [Action::Release, Action::Cancel, Action::Undo, Action::Revert(1), Action::Resolve(sid("c1"))] {
+        for want in [Action::Release, Action::Cancel, Action::Undo, Action::Revert(1)] {
             assert!(v.actions.contains(&want), "{want:?}");
         }
         assert!(!v.actions.contains(&Action::Status(Status::InReview)));
@@ -862,7 +797,7 @@ mod tests {
     }
 
     #[test]
-    fn the_done_hint_sits_under_the_status_dropdown_in_the_panel_and_the_modal() {
+    fn the_done_hint_sits_under_the_status_dropdown() {
         let mut f = fixture();
         f.tasks[0].status = Status::NeedsInput;
         let view = build(f.input(), &latest(), &Subject::Task(sid("t7")), Fetched::default()).unwrap();
@@ -872,16 +807,10 @@ mod tests {
                 .flat_map(|(_, items)| items)
                 .any(|(k, b)| k == key && matches!(b, Block::Text { text, .. } if text == hint))
         };
-        let panel = layout(&view, true, "offline", 0, &[], &|_| None);
-        let keys: Vec<&str> = panel.iter().flat_map(|(_, items)| items).map(|(k, _)| k.as_str()).collect();
-        let at = keys.iter().position(|k| *k == "move").expect("the dropdown");
-        assert_eq!(keys[at + 1], "move/hint");
-        assert!(says(&panel, "move/hint"));
         let facts = view.task.clone().unwrap();
         let (_, side) = layout_task(&view, &facts, true, "offline", &[], None, &|_| None);
         assert!(says(&side, "s/fields/status/hint"));
         // Offline there is no dropdown to explain.
-        assert!(!says(&layout(&view, false, "offline", 0, &[], &|_| None), "move/hint"));
         let (_, side) = layout_task(&view, &facts, false, "offline", &[], None, &|_| None);
         assert!(!says(&side, "s/fields/status/hint"));
     }

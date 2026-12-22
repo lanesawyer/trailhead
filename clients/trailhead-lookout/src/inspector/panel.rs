@@ -13,22 +13,6 @@ pub(super) struct InspectorHeader;
 #[derive(Component)]
 pub(super) struct InspectorBody;
 
-/// The dropdown that moves a task to another status: `statuses[i]` is what its option `i` means, the task's own
-/// status first. Its answer shows beside it on `source`.
-#[derive(Component, Debug, Clone)]
-pub(super) struct StatusMove {
-    pub(super) source: Entity,
-    pub(super) subject: Subject,
-    pub(super) statuses: Vec<Status>,
-}
-
-/// The dropdown that sets the task's grade: option `i` is `GRADES[i]`. Its answer shows beside it on `source`.
-#[derive(Component, Debug, Clone)]
-pub(super) struct GradeChoice {
-    pub(super) source: Entity,
-    pub(super) subject: Subject,
-}
-
 /// The dropdown that sets how far back "revert" goes.
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub(super) struct WindowChoice;
@@ -96,37 +80,22 @@ pub(super) fn on_escape(
     }
 }
 
-/// What a dropdown of the panel picked: a status to move to, how far back "revert" goes, or the comment box's kind.
-#[expect(clippy::too_many_arguments)]
+/// What a dropdown picked: how far back the side panel's "revert" goes, or the comment box's kind.
 pub(super) fn on_pick(
     picked: On<Picked>,
-    moves: Query<&StatusMove>,
-    grades: Query<&GradeChoice>,
     windows: Query<(), With<WindowChoice>>,
     kinds: Query<&ComposePart>,
     mut window: ResMut<RevertWindow>,
     compose: Option<ResMut<Compose>>,
-    mut commands: Commands,
 ) {
     if kinds.get(picked.entity) == Ok(&ComposePart::Kind) {
         if let (Some(mut compose), Some(kind)) = (compose, COMPOSE_KINDS.get(picked.index)) {
             compose.kind = *kind;
         }
-    } else if windows.contains(picked.entity) {
-        if let Some(hours) = WINDOWS.get(picked.index) {
-            window.0 = *hours;
-        }
-    } else if let Ok(GradeChoice { source, subject }) = grades.get(picked.entity) {
-        if let Some(grade) = grade_choices().nth(picked.index) {
-            let (source, subject, action) = (*source, subject.clone(), Action::Grade(grade));
-            commands.queue(move |world: &mut World| send(world, source, &subject, &action));
-        }
-    } else if let Ok(StatusMove { source, subject, statuses }) = moves.get(picked.entity)
-        && picked.index > 0
-        && let Some(status) = statuses.get(picked.index)
+    } else if windows.contains(picked.entity)
+        && let Some(hours) = WINDOWS.get(picked.index)
     {
-        let (source, subject, action) = (*source, subject.clone(), Action::Status(*status));
-        commands.queue(move |world: &mut World| send(world, source, &subject, &action));
+        window.0 = *hours;
     }
 }
 
@@ -180,17 +149,9 @@ pub(super) fn control(controls: &mut Controls, commands: &mut Commands, subject:
     *controls.0.entry((subject.clone(), action.clone())).or_insert_with(|| commands.spawn(Control::Idle).id())
 }
 
-/// The status dropdown's options, read as words; its [`StatusMove`] keeps the API values it sends.
+/// The status dropdown's options, read as words.
 pub(super) fn status_labels(statuses: &[Status]) -> Vec<String> {
     statuses.iter().map(|s| status_label(*s).to_string()).collect()
-}
-
-/// The key of the one control every status move shares, whichever status it moves to.
-pub(super) const MOVE_CONTROL: Action = Action::Status(Status::Open);
-
-/// Whether a line of [`InspectorView::lines`] is about the run rather than the task's status.
-pub(super) fn is_run_line(line: &str) -> bool {
-    line.starts_with("run:")
 }
 
 /// What the panel has on its entities: the sections of the body, the items in them and a PR's gates.
@@ -290,7 +251,7 @@ pub(super) fn sync_panel(
             let root = *drawn.header.get_or_insert_with(|| {
                 commands.spawn_scene(panel_header(view.title.clone())).insert(ChildOf(*header)).id()
             });
-            let plan = layout(view, live, &offline, window.0, &human, &note);
+            let plan = layout_agent(view, live, &offline, window.0, &note);
             let keys = plan.iter().map(|(k, _)| (k.clone(), ())).collect::<Vec<_>>();
             (view.title.clone(), root, (vec![(body, keys)], plan))
         }
@@ -361,35 +322,6 @@ mod tests {
         app.world_mut().trigger(Picked { entity: select, index: 9 });
         app.update();
         assert_eq!(app.world().resource::<RevertWindow>().0, 24);
-    }
-
-    #[test]
-    fn the_status_dropdown_sends_the_move_and_ignores_the_current_status() {
-        let mut app = App::new();
-        app.add_plugins(MinimalPlugins).add_plugins(trailhead_shell::mirror::MirrorPlugin).add_plugins(InspectorPlugin);
-        app.add_message::<Submit>();
-        let f = fixture();
-        app.world_mut().write_message(SyncItem::Snapshot(Snapshot {
-            at: 5,
-            projects: vec![],
-            tasks: as_json(&f.tasks),
-            agents: vec![],
-            ..Default::default()
-        }));
-        app.update();
-        let source = app.world_mut().spawn(Control::Idle).id();
-        let statuses = vec![Status::Open, Status::InProgress];
-        let select = app.world_mut().spawn(StatusMove { source, subject: Subject::Task(sid("t8")), statuses }).id();
-        app.world_mut().trigger(Picked { entity: select, index: 0 });
-        app.update();
-        assert_eq!(app.world().get::<Control>(source), Some(&Control::Idle));
-        app.world_mut().trigger(Picked { entity: select, index: 1 });
-        app.update();
-        assert_eq!(app.world().get::<Control>(source), Some(&Control::Busy));
-        let sent: Vec<_> = app.world_mut().resource_mut::<Messages<Submit>>().drain().collect();
-        assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].request.call.path(), "/v1/tasks/TRAIL-8");
-        assert_eq!(sent[0].request.call.body(), Some(json!({"status": "in_progress"})));
     }
 
     #[test]
@@ -600,54 +532,6 @@ mod tests {
         assert_eq!(world.get::<ChildOf>(header).unwrap().parent(), panel);
     }
 
-    #[test]
-    fn picking_a_grade_sends_the_patch_with_the_version_and_a_refusal_shows_beside_it() {
-        let mut app = App::new();
-        app.add_plugins(MinimalPlugins).add_plugins(trailhead_shell::mirror::MirrorPlugin).add_plugins(InspectorPlugin);
-        app.add_message::<Submit>();
-        let f = fixture();
-        app.world_mut().write_message(SyncItem::Snapshot(Snapshot {
-            at: 5,
-            projects: vec![],
-            tasks: as_json(&f.tasks),
-            agents: as_json(&f.agents),
-            ..Default::default()
-        }));
-        app.update();
-        let subject = Subject::Task(sid("t8"));
-        let source = app.world_mut().spawn(Control::Idle).id();
-        let select = app.world_mut().spawn(GradeChoice { source, subject }).id();
-        // Row 3 of the dropdown is grade 3 (none, 1, 2, 3, 4).
-        app.world_mut().trigger(Picked { entity: select, index: 3 });
-        app.update();
-        let sent: Vec<Submit> = app.world_mut().resource_mut::<Messages<Submit>>().drain().collect();
-        assert_eq!(sent.len(), 1);
-        let r = &sent[0].request;
-        assert_eq!((r.method(), r.call.path().as_str(), r.if_match), (Method::Patch, "/v1/tasks/TRAIL-8", Some(1)));
-        assert_eq!(r.call.body(), Some(json!({"grade": 3})));
-        assert_eq!(app.world().get::<Control>(source), Some(&Control::Busy));
-
-        // Clearing sends null.
-        app.world_mut().trigger(Picked { entity: select, index: 0 });
-        app.update();
-        let sent: Vec<Submit> = app.world_mut().resource_mut::<Messages<Submit>>().drain().collect();
-        assert_eq!(sent[0].request.call.body(), Some(json!({"grade": null})));
-
-        // The server's refusal is kept on the control; the task's grade, and so the dropdown, stays as it was.
-        app.world_mut().write_message(CommandDone {
-            source,
-            id: trailhead_shell::commands::CommandId(1),
-            outcome: Outcome::Forbidden("only a human can set the first grade".into()),
-        });
-        app.update();
-        assert_eq!(
-            app.world().get::<Control>(source),
-            Some(&Control::Refused("not allowed: only a human can set the first grade".into()))
-        );
-        let f = fixture();
-        let v = build(f.input(), &latest(), &Subject::Task(sid("t8")), Fetched::default()).unwrap();
-        assert_eq!(v.grade, None);
-    }
     #[test]
     fn a_new_comment_adds_its_row_and_leaves_every_other_entity_as_it_was() {
         let mut app = app();

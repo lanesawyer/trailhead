@@ -11,7 +11,7 @@ pub(super) enum Tone {
     Warn,
 }
 
-/// One thing in a section of the panel. Items are keyed (`status/line/0`, `q/<comment id>`, `act/Release`), so a
+/// One thing in a section of the panel. Items are keyed (`status/line/0`, `a/<comment id>/..`, `act/Release`), so a
 /// change in the task changes the entities of what changed and nothing else.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Block {
@@ -23,12 +23,6 @@ pub(super) enum Block {
     GradeBadge(Grade),
     /// The wrapping row of a PR's gates, which are [`Gate`]s keyed under it.
     Gates,
-    /// An open question, with its answer and resolve buttons and what became of the last resolve.
-    Question { key: String, id: String, body: String, live: bool, note: Option<Control> },
-    /// The grade dropdown (live only); the offline grade is a [`Block::GradeBadge`].
-    Grade { grade: Option<Grade>, human: Vec<Grade>, note: Option<Control> },
-    /// The status dropdown: the task's own status first.
-    Move { statuses: Vec<Status>, note: Option<Control> },
     /// A button for `action` (a revert has its window's dropdown, `window` hours).
     Act { action: Action, window: Option<i64>, note: Option<Control> },
     /// A subtask's row, which opens it. Its key holds what it shows, so a change is a new row.
@@ -103,113 +97,39 @@ pub(super) fn text_block(text: impl Into<String>, size: Size, tone: Tone) -> Blo
     Block::Text { text: text.into(), size, tone }
 }
 
-/// The panel's sections and their items, in order. `note` is where a control's command stands, by action.
-pub(super) fn layout(
+/// The side panel's sections and their items, in order: what the agent holds, then what can be done about it.
+/// `note` is where a control's command stands, by action.
+pub(super) fn layout_agent(
     view: &InspectorView,
     live: bool,
     offline: &str,
     window: i64,
-    human: &[Grade],
     note: &dyn Fn(&Action) -> Option<Control>,
 ) -> Plan {
     let mut plan: Plan = Vec::new();
-    let mut section = |key: &str, heading: &str, mut items: Vec<(String, Block)>| {
-        if !heading.is_empty() {
-            items.insert(0, (format!("{key}/heading"), text_block(heading, size::SECONDARY, Tone::Dim)));
-        }
-        plan.push((key.to_string(), items));
-    };
-
-    let (run, mut status): (Vec<String>, Vec<String>) = view.lines.iter().cloned().partition(|l| is_run_line(l));
-    // The "Move to" dropdown shows the status when it is drawn; otherwise the section says it in words.
-    let has_move = live && view.actions.iter().any(|a| matches!(a, Action::Status(_)));
-    if let (Some(s), false) = (view.status, has_move) {
-        status.insert(0, format!("status: {}", status_label(s)));
-    }
-    for (key, heading, lines) in [("status", "Status", status), ("run", "Run", run)] {
-        if lines.is_empty() && !(key == "status" && (view.priority.is_some() || view.status.is_some())) {
-            continue;
-        }
-        let mut items = Vec::new();
-        if let (true, Some(p)) = (key == "status", view.priority) {
-            items.push((format!("{key}/priority/{p}"), Block::Priority(p)));
-        }
-        items.extend(
-            lines
-                .into_iter()
-                .enumerate()
-                .map(|(i, l)| (format!("{key}/line/{i}"), text_block(l, size::BODY, Tone::Body))),
-        );
-        if key == "status" && view.status.is_some() {
-            if live {
-                let note = note(&Action::Grade(None));
-                items.push((
-                    "status/grade".to_string(),
-                    Block::Grade { grade: view.grade, human: human.to_vec(), note },
-                ));
-            } else {
-                let grade = view.grade.map_or_else(|| "none".to_string(), |g| g.to_string());
-                items.push((
-                    "status/grade/off".to_string(),
-                    text_block(format!("grade: {grade}"), size::BODY, Tone::Body),
-                ));
-            }
-        }
-        section(key, heading, items);
-    }
-
-    if !view.questions.is_empty() {
-        let items = view
-            .questions
-            .iter()
-            .map(|q| {
-                let block = Block::Question {
-                    key: q.key.clone(),
-                    id: q.id.clone(),
-                    body: q.body.clone(),
-                    live,
-                    note: note(&Action::Resolve(q.id.clone())),
-                };
-                (format!("q/{}", q.id), block)
-            })
-            .collect();
-        section("questions", "Questions", items);
-    }
-
-    if view.pr.is_some() || view.merge_note.is_some() {
-        section("pr", "Pull request", pr_items(view));
-    }
-
+    let held = view.lines.iter().enumerate();
+    let held = held.map(|(i, l)| (format!("status/line/{i}"), text_block(l, size::BODY, Tone::Body))).collect();
+    add(&mut plan, "status", "Status", held);
     if !live {
-        let items = vec![("offline/text".to_string(), text_block(offline, size::BODY, Tone::Warn))];
-        section("offline", "", items);
+        add(&mut plan, "offline", "", vec![("offline/text".into(), text_block(offline, size::BODY, Tone::Warn))]);
         return plan;
     }
-
-    let mut items = Vec::new();
-    // One dropdown for every status the task can move to, the current one showing.
-    let moves: Vec<Status> =
-        view.actions.iter().filter_map(|a| if let Action::Status(st) = a { Some(*st) } else { None }).collect();
-    if let (Some(current), false) = (view.status, moves.is_empty()) {
-        let statuses = std::iter::once(current).chain(moves).collect();
-        items.push(("move".to_string(), Block::Move { statuses, note: note(&MOVE_CONTROL) }));
-        if let Some(hint) = view.done_hint {
-            items.push(("move/hint".to_string(), text_block(hint, size::SECONDARY, Tone::Dim)));
-        }
-    }
-    for action in &view.actions {
-        let action = match action {
-            Action::Status(_) | Action::Resolve(_) => continue,
-            // One control however far back, so the answer finds it when the window changes.
-            Action::Revert(_) => Action::Revert(0),
-            other => other.clone(),
-        };
+    let actions = view.actions.iter().map(|action| {
+        // One control however far back, so the answer finds it when the window changes.
+        let action = if let Action::Revert(_) = action { Action::Revert(0) } else { action.clone() };
         let window = matches!(action, Action::Revert(_)).then_some(window);
-        let block = Block::Act { note: note(&action), window, action: action.clone() };
-        items.push((format!("act/{action:?}"), block));
-    }
-    section("actions", "Actions", items);
+        (format!("act/{action:?}"), Block::Act { note: note(&action), window, action })
+    });
+    add(&mut plan, "actions", "Actions", actions.collect());
     plan
+}
+
+/// Adds a section to `plan`, under its heading if it has one.
+fn add(plan: &mut Plan, key: &str, heading: &str, mut items: Vec<(String, Block)>) {
+    if !heading.is_empty() {
+        items.insert(0, (format!("{key}/heading"), text_block(heading, size::SECONDARY, Tone::Dim)));
+    }
+    plan.push((key.to_string(), items));
 }
 
 /// The task modal's two columns, each a list of sections: the main column (title, description, subtasks, open
@@ -223,12 +143,6 @@ pub(super) fn layout_task(
     answering: Option<&str>,
     note: &dyn Fn(&Action) -> Option<Control>,
 ) -> (Plan, Plan) {
-    fn add(plan: &mut Plan, key: &str, heading: &str, mut items: Vec<(String, Block)>) {
-        if !heading.is_empty() {
-            items.insert(0, (format!("{key}/heading"), text_block(heading, size::SECONDARY, Tone::Dim)));
-        }
-        plan.push((key.to_string(), items));
-    }
     let lines = |key: &str, lines: &[String]| -> Vec<(String, Block)> {
         lines.iter().enumerate().map(|(i, l)| (format!("{key}/{i}"), text_block(l, size::BODY, Tone::Body))).collect()
     };
@@ -570,9 +484,7 @@ fn spawn_act(
             @{press}
         }),
         // Not drawn as an action block: they have their own controls, or none.
-        Action::Status(_) | Action::Resolve(_) | Action::Grade(_) | Action::Comment | Action::Menu => {
-            commands.spawn_empty()
-        }
+        Action::Status(_) | Action::Resolve(_) | Action::Comment | Action::Menu => commands.spawn_empty(),
     }
     .insert(ChildOf(line));
     let mut parts = Parts::default();
@@ -611,57 +523,6 @@ pub(super) fn spawn_block(
         Block::Gates => commands.spawn_scene(bsn! { @row() Node { flex_wrap: FlexWrap::Wrap } }).id(),
         Block::Pictures(pair) => spawn_pair(commands, pair),
         Block::Unchanged { set, count, open } => spawn_fold(commands, set, *count, *open),
-        Block::Question { key, id, body, live, note } => {
-            let item = commands
-                .spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(space::ROWS), ..default() })
-                .id();
-            let line = commands.spawn_scene(bsn! { @row() }).insert(ChildOf(item)).id();
-            let words = commands
-                .spawn_scene(
-                    bsn! { @text_toned(format!("? {body}"), size::BODY, token::STATUS_WARN) Node { flex_grow: 1.0, flex_shrink: 1.0, min_width: px(0) } },
-                )
-                .insert(ChildOf(line))
-                .id();
-            let act = Act::Answer { key: key.clone(), comment_id: id.clone(), question: body.clone() };
-            let resolve = Action::Resolve(id.clone());
-            let (answer, resolve) = spawn_answer_buttons(commands, controls, subject, line, act, resolve, *live);
-            let note = spawn_note(commands, item, note);
-            commands.entity(item).insert(Parts {
-                text: Some(words),
-                answer: Some(answer),
-                resolve: Some(resolve),
-                note: Some(note),
-                ..default()
-            });
-            item
-        }
-        Block::Grade { grade, human, note } => {
-            let line = commands.spawn_scene(bsn! { @row() }).id();
-            commands.spawn_scene(text_dim("Grade", size::SECONDARY)).insert(ChildOf(line));
-            let source = control(controls, commands, subject, &Action::Grade(None));
-            let options = grade_options(human);
-            let max_visible = options.len();
-            let picker = commands
-                .spawn_scene(select(options, grade_index(*grade), max_visible))
-                .insert((GradeChoice { source, subject: subject.clone() }, ChildOf(line)))
-                .id();
-            let note = spawn_note(commands, line, note);
-            commands.entity(line).insert(Parts { select: Some(picker), note: Some(note), ..default() });
-            line
-        }
-        Block::Move { statuses, note } => {
-            let line = commands.spawn_scene(bsn! { @row() }).id();
-            commands.spawn_scene(text_dim("Move to", size::SECONDARY)).insert(ChildOf(line));
-            let source = control(controls, commands, subject, &MOVE_CONTROL);
-            let max_visible = statuses.len();
-            let picker = commands
-                .spawn_scene(select(status_labels(statuses), Some(0), max_visible))
-                .insert((StatusMove { source, subject: subject.clone(), statuses: statuses.clone() }, ChildOf(line)))
-                .id();
-            let note = spawn_note(commands, line, note);
-            commands.entity(line).insert(Parts { select: Some(picker), note: Some(note), ..default() });
-            line
-        }
         Block::Entry { key, entry, live, note } => {
             let side = if entry.mine { Side::Mine } else { Side::Theirs };
             let mut head = vec![kind_label(entry.kind).to_string(), entry.author.clone(), entry.when.clone()];
@@ -770,7 +631,6 @@ pub(super) fn dress(
     changed: Query<Entity, Changed<Shown>>,
     mut texts: Query<&mut Text>,
     mut nodes: Query<&mut Node>,
-    mut moves: Query<&mut StatusMove>,
     mut edit: SelectEdit,
     (mut inline, mut fields, mut edits): (Query<&mut InlineText>, Query<&mut InlineField>, Query<&mut Edits>),
     mut again: Local<Vec<Entity>>,
@@ -818,49 +678,6 @@ pub(super) fn dress(
         }
         let Some(parts) = parts else { continue };
         match block {
-            Block::Question { key, id, body, live, note } => {
-                let words = format!("? {body}");
-                if let Some(Ok(mut t)) = parts.text.map(|e| texts.get_mut(e))
-                    && t.0 != words
-                {
-                    t.0 = words;
-                }
-                for button in [parts.answer, parts.resolve].into_iter().flatten() {
-                    gate_button(&mut commands, button, *live);
-                }
-                if let Some(answer) = parts.answer {
-                    let act = Act::Answer { key: key.clone(), comment_id: id.clone(), question: body.clone() };
-                    commands.entity(answer).insert(act);
-                }
-                if let Some(n) = parts.note {
-                    dress_note(&mut commands, &mut texts, &mut nodes, n, note);
-                }
-            }
-            Block::Grade { grade, human, note } => {
-                if let Some(picker) = parts.select
-                    && !edit.set(picker, &grade_options(human), grade_index(*grade))
-                {
-                    again.push(entity);
-                }
-                if let Some(n) = parts.note {
-                    dress_note(&mut commands, &mut texts, &mut nodes, n, note);
-                }
-            }
-            Block::Move { statuses, note } => {
-                if let Some(picker) = parts.select {
-                    // What the rows mean changes only with the rows, which stay while the popup is open.
-                    if !edit.set(picker, &status_labels(statuses), Some(0)) {
-                        again.push(entity);
-                    } else if let Ok(mut m) = moves.get_mut(picker)
-                        && m.statuses != *statuses
-                    {
-                        m.statuses = statuses.clone();
-                    }
-                }
-                if let Some(n) = parts.note {
-                    dress_note(&mut commands, &mut texts, &mut nodes, n, note);
-                }
-            }
             Block::Act { window, note, .. } => {
                 if let (Some(picker), Some(hours)) = (parts.select, window)
                     && !edit.set(picker, &window_labels(), WINDOWS.iter().position(|h| h == hours))
