@@ -12,8 +12,8 @@ use base64::Engine;
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde_json::{Value, json};
 use trailhead_factory::{
-    BranchUpdate, ChangedFile, Ci, CiState, CodeHost, Commit, Error, FileMode, FileStatus, MergeOutcome, NewPr, OpenPr,
-    PrRef, PrState, RateLimit, Repo, Result,
+    BranchUpdate, ChangedFile, Ci, CiState, CodeHost, Commit, Error, FileMode, FileStatus, MAX_LISTED_FILES,
+    MergeOutcome, NewPr, OpenPr, PrRef, PrState, RateLimit, Repo, Result,
 };
 
 pub const API_URL: &str = "https://api.github.com";
@@ -21,8 +21,8 @@ pub const API_URL: &str = "https://api.github.com";
 /// Pages of open PRs listed, a hundred each.
 const MAX_PR_PAGES: u32 = 5;
 
-/// GitHub pages a PR's files 100 at a time, up to 3,000.
-const MAX_FILE_PAGES: u32 = 30;
+/// GitHub pages a PR's files 100 at a time, up to [`MAX_LISTED_FILES`].
+const MAX_FILE_PAGES: usize = MAX_LISTED_FILES / 100;
 
 /// Who commits are attributed to. Without one, GitHub uses the credential's user.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,7 +176,10 @@ impl GitHub {
             let Some(again) = req.try_clone() else { break };
             let failure = match self.http.execute(again).await {
                 Ok(res) if transient(res.status()) => res.status().to_string(),
-                Ok(res) => return self.read(res, call).await,
+                Ok(res) => match self.read(res).await {
+                    Ok((status, body, etag)) => return Ok((status, body, call, etag)),
+                    Err(why) => why,
+                },
                 Err(e) => causes(&e),
             };
             tracing::warn!(%call, error = %failure, tries, "github call failed; retrying");
@@ -184,18 +187,29 @@ impl GitHub {
             wait *= 2;
         }
         let res = self.http.execute(req).await.map_err(|e| Error::Other(format!("github {call}: {}", causes(&e))))?;
-        self.read(res, call).await
+        let (status, body, etag) = self.read(res).await.map_err(|why| Error::Other(format!("github {call}: {why}")))?;
+        Ok((status, body, call, etag))
     }
 
-    async fn read(&self, res: reqwest::Response, call: String) -> Result<(StatusCode, Value, String, Option<String>)> {
+    /// A response's status, body and ETag, or why its body can't be used. A success is JSON that arrived whole: one cut
+    /// short must not read as an empty answer, since a PR with no files listed is graded as changing nothing
+    /// (TRAIL-1745). A refusal is told by its status, so its body may be anything.
+    async fn read(&self, res: reqwest::Response) -> Result<(StatusCode, Value, Option<String>), String> {
         if let Some(rate) = rate_limit(res.headers()).filter(|_| is_core(res.headers())) {
             *self.rate.lock().unwrap() = Some(rate);
         }
         let status = res.status();
         let etag = res.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
-        let text = res.text().await.unwrap_or_default();
-        let body = serde_json::from_str(&text).unwrap_or(Value::String(text));
-        Ok((status, body, call, etag))
+        let whole = status.is_success() && status != StatusCode::NO_CONTENT;
+        let text = match res.text().await {
+            Err(e) if whole => return Err(format!("the {status} answer's body: {}", causes(&e))),
+            text => text.unwrap_or_default(),
+        };
+        let body = match serde_json::from_str(&text) {
+            Err(e) if whole => return Err(format!("the {status} answer isn't whole JSON: {e}")),
+            body => body.unwrap_or(Value::String(text)),
+        };
+        Ok((status, body, etag))
     }
 
     /// Sends and requires success, mapping GitHub's errors onto the factory's.
@@ -348,7 +362,7 @@ impl GitHub {
         let head = format!("{}:{branch}", repo.owner);
         let prs =
             self.call(self.request(Method::GET, &path).query(&[("head", head.as_str()), ("state", "open")])).await?;
-        Ok(prs.as_array().and_then(|a| a.first()).map(|p| pr_ref(repo, p)))
+        Ok(listed(&prs, "open PRs")?.first().map(|p| pr_ref(repo, p)))
     }
 }
 
@@ -375,6 +389,11 @@ const RETRIES: u32 = 3;
 /// Whether GitHub's (or the gateway's) answer is worth asking again for: a server error, or told to slow down.
 fn transient(status: StatusCode) -> bool {
     status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS
+}
+
+/// The items of an answer that is a list. Anything else is an error, not an empty list.
+fn listed<'a>(body: &'a Value, what: &str) -> Result<&'a [Value]> {
+    body.as_array().map(Vec::as_slice).ok_or_else(|| Error::Other(format!("github: listing {what} gave no list")))
 }
 
 /// The error with its sources: reqwest's own message ("error sending request for url ...") leaves out why.
@@ -543,8 +562,8 @@ impl CodeHost for GitHub {
         for page in 1..=MAX_FILE_PAGES {
             let req = self.request(Method::GET, &path).query(&[("per_page", "100"), ("page", &page.to_string())]);
             let files = self.call(req).await?;
-            let files = files.as_array().cloned().unwrap_or_default();
-            for f in &files {
+            let files = listed(&files, "a PR's files")?;
+            for f in files {
                 out.push_str(&file_diff(f));
             }
             if files.len() < 100 {
@@ -596,7 +615,7 @@ impl CodeHost for GitHub {
                 ("page", &page.to_string()),
             ]);
             let found = self.call_cached(req).await?;
-            let found = found.as_array().map(Vec::as_slice).unwrap_or_default();
+            let found = listed(&found, "open PRs")?;
             out.extend(found.iter().map(|p| OpenPr { pr: pr_ref(repo, p), auto_merge: !p["auto_merge"].is_null() }));
             if found.len() < 100 {
                 break;
@@ -754,7 +773,7 @@ impl CodeHost for GitHub {
         for page in 1..=MAX_FILE_PAGES {
             let req = self.request(Method::GET, &path).query(&[("per_page", "100"), ("page", &page.to_string())]);
             let files = self.call(req).await?;
-            let files = files.as_array().map(Vec::as_slice).unwrap_or_default();
+            let files = listed(&files, "a PR's files")?;
             out.extend(files.iter().map(changed_file));
             if files.len() < 100 {
                 return Ok(out);

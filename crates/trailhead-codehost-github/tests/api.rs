@@ -814,6 +814,74 @@ async fn reads_are_retried_through_a_flaky_gateway() {
     assert!(err.to_string().contains("502"), "{err}");
 }
 
+/// Answers each request with the next of `answers`, each a whole response as sent, closing the connection after it.
+/// The last one repeats. Gives back how many were asked for.
+async fn serve_raw(answers: Vec<String>) -> (Arc<Mutex<usize>>, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(0));
+    let count = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                head.push(s.read_u8().await.unwrap());
+            }
+            let at = {
+                let mut n = count.lock().unwrap();
+                *n += 1;
+                *n - 1
+            };
+            s.write_all(answers[at.min(answers.len() - 1)].as_bytes()).await.unwrap();
+            s.shutdown().await.ok();
+        }
+    });
+    (asked, url)
+}
+
+/// A 200 that promises more of its body than it sends.
+fn cut_short(body: &str) -> String {
+    format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\netag: \"1\"\r\n\r\n{body}", body.len() + 100)
+}
+
+/// A 200 whose body ends where the connection does, so a cut can't be told from the end.
+fn unsized_answer(body: &str) -> String {
+    format!("HTTP/1.1 200 OK\r\nconnection: close\r\netag: \"1\"\r\n\r\n{body}")
+}
+
+/// A PR's file list decides its grade, so an answer that didn't all arrive must never read as "no files" (TRAIL-1745).
+#[tokio::test]
+async fn an_answer_that_did_not_all_arrive_is_asked_for_again_and_then_an_error() {
+    let pr = PrRef { repo: repo(), number: 1, url: String::new() };
+    let whole = r#"[{"filename":".github/workflows/ci.yml","status":"modified","additions":1,"deletions":0}]"#;
+
+    let answers = vec![cut_short("["), unsized_answer("[{\"filename\""), unsized_answer(whole)];
+    let (asked, url) = serve_raw(answers).await;
+    let files = GitHub::gateway(&url).files(&pr).await.unwrap();
+    assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), [".github/workflows/ci.yml"]);
+    assert_eq!(*asked.lock().unwrap(), 3);
+
+    // Never whole, and whole but not the list asked for. Side by side, since each waits out its retries.
+    let mut calls = tokio::task::JoinSet::new();
+    for answer in [cut_short("["), unsized_answer("[{"), unsized_answer(""), unsized_answer("{}")] {
+        for call in ["files", "diff", "open_prs"] {
+            let (_, url) = serve_raw(vec![answer.clone()]).await;
+            let (pr, answer) = (pr.clone(), answer.clone());
+            calls.spawn(async move {
+                let gh = GitHub::gateway(&url);
+                let failed = match call {
+                    "files" => gh.files(&pr).await.is_err(),
+                    "diff" => gh.diff(&pr).await.is_err(),
+                    _ => gh.open_prs(&repo(), "main").await.is_err(),
+                };
+                assert!(failed, "{call}: {answer:?}");
+            });
+        }
+    }
+    calls.join_all().await;
+}
+
 #[tokio::test]
 async fn a_transport_error_says_why() {
     let gh = GitHub::gateway("http://127.0.0.1:1");

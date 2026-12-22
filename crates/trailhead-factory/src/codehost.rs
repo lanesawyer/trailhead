@@ -15,6 +15,9 @@ impl Repo {
     }
 }
 
+/// The most files of a PR a code host lists (GitHub's limit).
+pub const MAX_LISTED_FILES: usize = 3_000;
+
 /// A file's new contents, or `None` to delete it. Commits are published through
 /// a REST API (GitHub's Git Data API), not `git push`. A symlink's contents are its target path, never the bytes of
 /// what it points to.
@@ -196,7 +199,8 @@ pub trait CodeHost: Send + Sync {
     }
     /// The PR's current title, which a squash merge takes as its commit subject.
     async fn title(&self, pr: &PrRef) -> Result<String>;
-    /// The files the PR changes, with how and by how many lines, for grading it.
+    /// The files the PR changes, with how and by how many lines, for grading it. At most [`MAX_LISTED_FILES`]: a list
+    /// that long may be missing the rest, and is graded as if it were.
     async fn files(&self, pr: &PrRef) -> Result<Vec<ChangedFile>>;
     /// The commit the PR's branch is at now.
     async fn head(&self, pr: &PrRef) -> Result<String>;

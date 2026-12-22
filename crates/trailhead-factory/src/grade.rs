@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 use serde::{Deserialize, Serialize};
 use trailhead_model::Grade;
 
+use crate::codehost::MAX_LISTED_FILES;
 use crate::language;
 
 /// How a PR changed one file.
@@ -182,6 +183,9 @@ const OVER_LINES_GRADE: Grade = Grade::new(3).unwrap();
 /// Floor of a diff with a file outside the project's path: it reaches past the one app or module the project is.
 const OUTSIDE_PATH_GRADE: Grade = Grade::new(3).unwrap();
 
+/// Grade of a PR whose file list may be cut short: a file left out could match any rule.
+const UNLISTED_FILES_GRADE: Grade = Grade::new(4).unwrap();
+
 /// Reasons shown in full before the rest are counted.
 const SHOWN_REASONS: usize = 3;
 
@@ -203,7 +207,8 @@ impl<'a> Grader<'a> {
     }
 
     /// The PR's grade: the highest of the task's, any rule a changed file matches, the line limit, the floor for
-    /// touching tests and checks, and the floor for a file outside the project's path. `reasons` name what put it
+    /// touching tests and checks, the floor for a file outside the project's path, and grade 4 for more files than the
+    /// code host lists. `reasons` name what put it
     /// above the task's, if anything did.
     pub fn grade(&self, task: Option<Grade>, files: &[ChangedFile]) -> PrGrade {
         // (grade, reason) per finding.
@@ -267,6 +272,12 @@ impl<'a> Grader<'a> {
                     found.push((OUTSIDE_PATH_GRADE, format!("{p} is outside {dir}/")));
                 }
             }
+        }
+        if files.len() >= MAX_LISTED_FILES {
+            found.push((
+                UNLISTED_FILES_GRADE,
+                format!("{MAX_LISTED_FILES} files or more changed, and only that many are listed"),
+            ));
         }
         let lines: u64 = files.iter().map(ChangedFile::lines).sum();
         if lines > u64::from(self.max_lines) {
@@ -365,6 +376,17 @@ mod tests {
         assert_eq!(g, PrGrade { grade: gr(1), task: Some(gr(1)), reasons: vec![] });
         assert_eq!(g.describe(), "Grade 1");
         assert!(!g.raised());
+    }
+
+    #[test]
+    fn a_file_list_that_may_be_cut_short_is_grade_4() {
+        let r = rules();
+        let mut files = vec![file("docs/a.md", FileStatus::Renamed, 0); MAX_LISTED_FILES - 1];
+        assert_eq!(grader(&r).grade(Some(gr(1)), &files).grade, gr(1));
+        files.push(file("docs/b.md", FileStatus::Renamed, 0));
+        let g = grader(&r).grade(Some(gr(1)), &files);
+        assert_eq!(g.grade, gr(4));
+        assert_eq!(g.reasons, ["3000 files or more changed, and only that many are listed"]);
     }
 
     #[test]

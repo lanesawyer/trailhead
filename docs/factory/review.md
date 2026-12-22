@@ -53,6 +53,7 @@ max_lines = 600          # bigger diffs are at least grade 3
 # doesn't show, or a patch the host omits, matches as usual.
 # Nor does a Rust file edited in place whose patch only changes comments (every changed line blank or starting with
 # //): a doc fix in src/ goes at the task's grade. A renamed or added file, or a patch the host omits, still matches.
+# A PR of 3,000 files or more is grade 4 whatever they are: GitHub lists no more than that, so the rest can't be read.
 
 [factory.gates.1]
 require = ["checks", "ci"]
