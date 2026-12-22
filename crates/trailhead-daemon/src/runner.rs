@@ -480,10 +480,16 @@ impl Runner {
         let mut waited = Duration::ZERO;
         loop {
             match call().await {
-                Err(e) if e.is_transient() && waited < PUBLISH_RETRY_FOR => {
-                    tracing::warn!(task = %req.task.key, error = %e, ?wait, "{what} failed; retrying");
-                    tokio::time::sleep(wait).await;
-                    waited += wait;
+                // A rate limit that outlasts the retries is given up on at once: every ask before then is refused.
+                Err(e)
+                    if e.is_transient()
+                        && waited < PUBLISH_RETRY_FOR
+                        && e.wait().is_none_or(|asked| waited + asked <= PUBLISH_RETRY_FOR) =>
+                {
+                    let pause = e.wait().map_or(wait, |asked| asked.max(wait));
+                    tracing::warn!(task = %req.task.key, error = %e, ?pause, "{what} failed; retrying");
+                    tokio::time::sleep(pause).await;
+                    waited += pause;
                     wait = (wait * 2).min(Duration::from_secs(120));
                 }
                 done => return done,

@@ -62,6 +62,8 @@ struct State {
     refuse_publish: Option<String>,
     /// Publishes still to fail with a transient error, and how many were attempted.
     flaky_publishes: usize,
+    /// How long the next publish is told to wait for a rate limit, if it is.
+    limit_publish: Option<u64>,
     /// Publishes still to apply and then fail with a transient error, like a ref write that landed behind a 5xx.
     flaky_after_publishes: usize,
     publish_attempts: usize,
@@ -114,6 +116,11 @@ impl FakeCodeHost {
     /// Makes the next `times` publishes fail with a transient error (`Error::Other`), like a GitHub 500.
     pub fn flaky_publish(&self, times: usize) {
         self.state.lock().unwrap().flaky_publishes = times;
+    }
+
+    /// Turns the next publish away for a rate limit that lasts `wait_secs`.
+    pub fn limit_publish(&self, wait_secs: u64) {
+        self.state.lock().unwrap().limit_publish = Some(wait_secs);
     }
 
     /// Makes the next `times` publishes land and then fail with a transient error, like a ref write that succeeded
@@ -296,6 +303,9 @@ impl CodeHost for FakeCodeHost {
         self.count("publish");
         let mut s = self.state.lock().unwrap();
         s.publish_attempts += 1;
+        if let Some(wait_secs) = s.limit_publish.take() {
+            return Err(Error::RateLimited { message: "github 403 Forbidden: slow down".into(), wait_secs });
+        }
         if s.flaky_publishes > 0 {
             s.flaky_publishes -= 1;
             return Err(Error::Other("github 500 Internal Server Error on POST /repos/o/r/git/blobs: \"\"".into()));

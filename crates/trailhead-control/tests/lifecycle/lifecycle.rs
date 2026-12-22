@@ -392,6 +392,27 @@ async fn a_transient_publish_failure_is_retried_without_redoing_the_work() {
     assert_ne!(r.tracker.task(&key).status, Status::NeedsInput);
 }
 
+/// The wait GitHub names is waited out, or, when the retries can't outlast it, said to a person at once.
+#[tokio::test(start_paused = true)]
+async fn a_rate_limited_publish_waits_as_long_as_it_is_told() {
+    let r = rig();
+    let key = r.tracker.add_task("TRAIL", "Fix CI", "");
+    r.codehost.limit_publish(300);
+    r.harness.push(Role::Worker, Script::new(changes()));
+    let began = tokio::time::Instant::now();
+    r.factory.tick().await.unwrap();
+    assert!(began.elapsed().as_secs() >= 300, "{:?}", began.elapsed());
+    assert_eq!(r.codehost.publish_attempts(), 2);
+    assert_ne!(r.tracker.task(&key).status, Status::NeedsInput);
+
+    let key = r.tracker.add_task("TRAIL", "Fix it again", "");
+    r.codehost.limit_publish(3_000);
+    r.harness.push(Role::Worker, Script::new(changes()));
+    r.factory.tick().await.unwrap();
+    assert_eq!(r.codehost.publish_attempts(), 3, "asking sooner would only be refused");
+    assert_eq!(r.tracker.task(&key).status, Status::NeedsInput);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_transient_failure_opening_the_pr_is_retried() {
     let r = rig();

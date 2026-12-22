@@ -38,6 +38,9 @@ struct Git {
     files_failures: usize,
     files_calls: usize,
     auth: Vec<Option<String>>,
+    /// Blobs written, and which write is turned away for the secondary rate limit.
+    blob_writes: usize,
+    limited_blob: Option<usize>,
     /// Reads of a PR, check runs and status answered in full, and answered 304 to a matching If-None-Match.
     full_reads: usize,
     not_modified: usize,
@@ -155,6 +158,11 @@ async fn get_commit(State(g): State<Shared>, Path((_, _, sha)): Path<(String, St
 async fn create_blob(State(g): State<Shared>, Json(b): Json<Value>) -> Response {
     let mut g = g.lock().unwrap();
     assert_eq!(b["encoding"], "base64");
+    g.blob_writes += 1;
+    if g.limited_blob == Some(g.blob_writes) {
+        let message = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.";
+        return (StatusCode::FORBIDDEN, [("retry-after", "42")], Json(json!({ "message": message }))).into_response();
+    }
     let bytes = base64::engine::general_purpose::STANDARD.decode(b["content"].as_str().unwrap()).unwrap();
     // Content-addressed, like git: the same bytes are the same blob.
     let sha = match g.blobs.iter().find(|(_, b)| **b == bytes) {
@@ -1002,6 +1010,24 @@ async fn a_verdict_does_not_carry_over_a_merge_of_the_base_made_by_hand() {
     };
     gh.publish(&repo(), &reviewed, "factory/trail-1", &[merge]).await.unwrap();
     assert!(!gh.carries_verdict(&pr, &reviewed).await.unwrap());
+}
+
+/// Many writes in a row trip GitHub's secondary limit, which it answers with a 403. The publish says how long to wait,
+/// and the next one goes on from the blob it stopped at.
+#[tokio::test]
+async fn a_rate_limited_publish_goes_on_where_it_stopped() {
+    let (git, url) = serve().await;
+    let gh = GitHub::gateway(&url);
+    let main = head(&git, "main");
+    let changes = (0..5).map(|n| change(&format!("{n}.txt"), Some(format!("{n}").as_bytes()))).collect();
+    let work = [Commit { message: "x".into(), changes, merges: vec![] }];
+    git.lock().unwrap().limited_blob = Some(4);
+    let err = gh.publish(&repo(), &main, "factory/trail-1", &work).await.unwrap_err();
+    assert!(matches!(err, Error::RateLimited { wait_secs: 42, .. }), "{err:?}");
+    gh.publish(&repo(), &main, "factory/trail-1", &work).await.unwrap();
+    let g = git.lock().unwrap();
+    assert_eq!(g.blob_writes, 4 + 2, "three written, one refused, and only the last two after");
+    assert!(g.refs.contains_key("factory/trail-1"));
 }
 
 #[tokio::test]

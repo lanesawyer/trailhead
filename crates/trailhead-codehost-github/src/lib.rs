@@ -9,8 +9,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine;
+use reqwest::header::HeaderMap;
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use trailhead_factory::{
     BranchUpdate, ChangedFile, Ci, CiState, CodeHost, Commit, Error, FileMode, FileStatus, MAX_LISTED_FILES,
     MergeOutcome, NewPr, OpenPr, PrRef, PrState, RateLimit, Repo, Result,
@@ -88,6 +90,9 @@ pub struct GitHub {
     etags: Arc<Mutex<EtagCache>>,
     /// What the last response said of GitHub's rate limit (`x-ratelimit-*`), if it said.
     rate: Arc<Mutex<Option<RateLimit>>>,
+    /// The blobs written for a publish not yet through, by what they hold, so a retry after a rate limit goes on from
+    /// where it was instead of writing them all again into the same limit.
+    blobs: Arc<Mutex<HashMap<[u8; 32], String>>>,
 }
 
 impl GitHub {
@@ -112,6 +117,7 @@ impl GitHub {
             author: None,
             etags: Arc::default(),
             rate: Arc::default(),
+            blobs: Arc::default(),
         }
     }
 
@@ -168,6 +174,10 @@ impl GitHub {
         let path = req.url().path();
         let path = path.find("/repos/").map_or(path, |i| &path[i..]);
         let call = format!("{} {path}", req.method());
+        let limited = |l: Limited, call: &str| Error::RateLimited {
+            message: format!("github {} on {call}: {}", l.status, l.message),
+            wait_secs: l.wait_secs,
+        };
         let mut wait = Duration::from_millis(500);
         for tries in 1..=RETRIES {
             if req.method() != Method::GET {
@@ -177,7 +187,8 @@ impl GitHub {
             let failure = match self.http.execute(again).await {
                 Ok(res) if transient(res.status()) => res.status().to_string(),
                 Ok(res) => match self.read(res).await {
-                    Ok((status, body, etag)) => return Ok((status, body, call, etag)),
+                    Ok(Ok((status, body, etag))) => return Ok((status, body, call, etag)),
+                    Ok(Err(l)) => return Err(limited(l, &call)),
                     Err(why) => why,
                 },
                 Err(e) => causes(&e),
@@ -187,19 +198,27 @@ impl GitHub {
             wait *= 2;
         }
         let res = self.http.execute(req).await.map_err(|e| Error::Other(format!("github {call}: {}", causes(&e))))?;
-        let (status, body, etag) = self.read(res).await.map_err(|why| Error::Other(format!("github {call}: {why}")))?;
-        Ok((status, body, call, etag))
+        match self.read(res).await {
+            Ok(Ok((status, body, etag))) => Ok((status, body, call, etag)),
+            Ok(Err(l)) => Err(limited(l, &call)),
+            Err(why) => Err(Error::Other(format!("github {call}: {why}"))),
+        }
     }
 
     /// A response's status, body and ETag, or why its body can't be used. A success is JSON that arrived whole: one cut
     /// short must not read as an empty answer, since a PR with no files listed is graded as changing nothing
-    /// (TRAIL-1745). A refusal is told by its status, so its body may be anything.
-    async fn read(&self, res: reqwest::Response) -> Result<(StatusCode, Value, Option<String>), String> {
+    /// (TRAIL-1745). A refusal is told by its status, so its body may be anything, except that a rate limit looks like
+    /// a lack of permission but for its headers or its words.
+    async fn read(
+        &self,
+        res: reqwest::Response,
+    ) -> Result<Result<(StatusCode, Value, Option<String>), Limited>, String> {
         if let Some(rate) = rate_limit(res.headers()).filter(|_| is_core(res.headers())) {
             *self.rate.lock().unwrap() = Some(rate);
         }
         let status = res.status();
         let etag = res.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let headers = res.headers().clone();
         let whole = status.is_success() && status != StatusCode::NO_CONTENT;
         let text = match res.text().await {
             Err(e) if whole => return Err(format!("the {status} answer's body: {}", causes(&e))),
@@ -209,7 +228,10 @@ impl GitHub {
             Err(e) if whole => return Err(format!("the {status} answer isn't whole JSON: {e}")),
             body => body.unwrap_or(Value::String(text)),
         };
-        Ok((status, body, etag))
+        Ok(match limited(status, &headers, &body, now_unix()) {
+            Some(limited) => Err(limited),
+            None => Ok((status, body, etag)),
+        })
     }
 
     /// Sends and requires success, mapping GitHub's errors onto the factory's.
@@ -320,18 +342,28 @@ impl GitHub {
         found["tree"]["sha"].as_str().map(str::to_string).ok_or_else(|| Error::Other("commit without a tree".into()))
     }
 
+    /// Writes a file's contents to the repo at `path` (`/repos/o/r`), unless this publish already has, and returns its
+    /// blob's sha.
+    async fn write_blob(&self, path: &str, bytes: &[u8]) -> Result<String> {
+        let key: [u8; 32] = Sha256::new().chain_update(path).chain_update([0]).chain_update(bytes).finalize().into();
+        if let Some(sha) = self.blobs.lock().unwrap().get(&key) {
+            return Ok(sha.clone());
+        }
+        let content = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let blob = json!({ "content": content, "encoding": "base64" });
+        let blob = self.call(self.request(Method::POST, &format!("{path}/git/blobs")).json(&blob)).await?;
+        let sha = blob["sha"].as_str().ok_or_else(|| Error::Other("blob without a sha".into()))?.to_string();
+        self.blobs.lock().unwrap().insert(key, sha.clone());
+        Ok(sha)
+    }
+
     /// Writes the tree `commit`'s changes make on top of `base_tree` and returns its sha.
     async fn write_tree(&self, repo: &Repo, base_tree: &str, commit: &Commit) -> Result<String> {
         let r = Self::repo_path(repo);
         let mut entries = Vec::with_capacity(commit.changes.len());
         for change in &commit.changes {
             let (sha, mode) = match &change.contents {
-                Some(bytes) => {
-                    let content = base64::engine::general_purpose::STANDARD.encode(bytes);
-                    let blob = json!({ "content": content, "encoding": "base64" });
-                    let blob = self.call(self.request(Method::POST, &format!("{r}/git/blobs")).json(&blob)).await?;
-                    (Value::String(blob["sha"].as_str().unwrap_or_default().to_string()), change.mode.git())
-                }
+                Some(bytes) => (Value::String(self.write_blob(&r, bytes).await?), change.mode.git()),
                 // A null sha deletes the path from the base tree, whatever mode it had.
                 None => (Value::Null, FileMode::Regular.git()),
             };
@@ -369,12 +401,12 @@ impl GitHub {
 /// Whether a response counts against the core rate limit, the one that gates this client. GitHub names the pool in
 /// `x-ratelimit-resource`; a response that doesn't say is taken as core. Search (30 a minute) and graphql have
 /// pools of their own, and their readings must not stand in for core's.
-fn is_core(headers: &reqwest::header::HeaderMap) -> bool {
+fn is_core(headers: &HeaderMap) -> bool {
     headers.get("x-ratelimit-resource").and_then(|v| v.to_str().ok()).is_none_or(|r| r.trim() == "core")
 }
 
 /// The rate limit a response's headers report, if they all do.
-fn rate_limit(headers: &reqwest::header::HeaderMap) -> Option<RateLimit> {
+fn rate_limit(headers: &HeaderMap) -> Option<RateLimit> {
     let get = |name: &str| headers.get(name)?.to_str().ok()?.trim().parse::<i64>().ok();
     Some(RateLimit {
         limit: u64::try_from(get("x-ratelimit-limit")?).ok()?,
@@ -383,12 +415,45 @@ fn rate_limit(headers: &reqwest::header::HeaderMap) -> Option<RateLimit> {
     })
 }
 
+/// GitHub turned a request away for a rate limit.
+#[derive(Debug, PartialEq)]
+struct Limited {
+    status: StatusCode,
+    message: String,
+    wait_secs: u64,
+}
+
+/// The wait GitHub asks for when it names none.
+const LIMITED_WAIT_SECS: u64 = 60;
+
+/// Whether an answer is GitHub's rate limit, and how long it says to wait. It answers one with a 429 or, as often, the
+/// 403 of a missing permission; the headers tell them apart (`retry-after` for the secondary limits, which many writes
+/// in a row trip, and `x-ratelimit-remaining: 0` for the hourly one), and the message does where a gateway dropped them.
+fn limited(status: StatusCode, headers: &HeaderMap, body: &Value, now: i64) -> Option<Limited> {
+    let get = |name: &str| headers.get(name)?.to_str().ok()?.trim().parse::<i64>().ok();
+    let message = body["message"].as_str().unwrap_or_default();
+    let after = get("retry-after");
+    let spent = get("x-ratelimit-remaining") == Some(0);
+    let says = after.is_some() || spent || message.to_lowercase().contains("rate limit");
+    if status != StatusCode::TOO_MANY_REQUESTS && !(status == StatusCode::FORBIDDEN && says) {
+        return None;
+    }
+    let reset = get("x-ratelimit-reset").filter(|_| spent).map(|at| at - now);
+    let wait_secs = after.or(reset).and_then(|s| u64::try_from(s).ok()).unwrap_or(LIMITED_WAIT_SECS);
+    Some(Limited { status, message: message.to_string(), wait_secs })
+}
+
+fn now_unix() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
 /// Extra tries a GET makes after a transient failure.
 const RETRIES: u32 = 3;
 
-/// Whether GitHub's (or the gateway's) answer is worth asking again for: a server error, or told to slow down.
+/// Whether GitHub's (or the gateway's) answer is worth asking again for at once.
 fn transient(status: StatusCode) -> bool {
-    status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS
+    status.is_server_error()
 }
 
 /// The items of an answer that is a list. Anything else is an error, not an empty list.
@@ -537,6 +602,7 @@ impl CodeHost for GitHub {
                 self.call(self.request(Method::POST, &format!("{r}/git/refs")).json(&body)).await?;
             }
         }
+        self.blobs.lock().unwrap().clear();
         Ok(())
     }
 
@@ -847,6 +913,25 @@ fn complete_commits(compare: &Value) -> Option<&Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rate_limit_is_told_from_a_missing_permission() {
+        let told = |status: u16, headers: &[(&str, &str)], message: &str| {
+            let mut h = HeaderMap::new();
+            for (k, v) in headers {
+                h.insert(reqwest::header::HeaderName::from_bytes(k.as_bytes()).unwrap(), v.parse().unwrap());
+            }
+            let status = StatusCode::from_u16(status).unwrap();
+            limited(status, &h, &json!({ "message": message }), 1_000).map(|l| l.wait_secs)
+        };
+        assert_eq!(told(403, &[("retry-after", "30")], "slow down"), Some(30));
+        assert_eq!(told(403, &[("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", "1900")], "no"), Some(900));
+        assert_eq!(told(403, &[], "You have exceeded a secondary rate limit."), Some(LIMITED_WAIT_SECS));
+        assert_eq!(told(429, &[], ""), Some(LIMITED_WAIT_SECS));
+        let plenty = [("x-ratelimit-remaining", "4000"), ("x-ratelimit-reset", "1900")];
+        assert_eq!(told(403, &plenty, "Resource not accessible by personal access token"), None);
+        assert_eq!(told(404, &[("x-ratelimit-remaining", "0")], "Not Found"), None);
+    }
 
     #[test]
     fn etag_cache_evicts_the_least_recently_used() {

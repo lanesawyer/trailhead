@@ -22,6 +22,8 @@ pub mod status;
 pub mod target;
 pub mod tracker;
 
+use std::time::Duration;
+
 pub use codehost::{
     BranchUpdate, Ci, CiState, CodeHost, Commit, FileChange, FileMode, MAX_LISTED_FILES, MergeOutcome, NewPr, OpenPr,
     PrRef, PrState, RateLimit, Repo,
@@ -96,6 +98,10 @@ pub enum Error {
     /// Transient, like [`Error::Other`]: retry checks must treat the two alike (use [`Error::is_transient`]).
     #[error("unreachable: {0}")]
     Unreachable(String),
+    /// The remote is turning requests away for now and says, or its rules do, how long to leave it. Transient, but only
+    /// after `wait_secs`: asking sooner is refused too, and can lengthen the wait.
+    #[error("rate limited: {message}")]
+    RateLimited { message: String, wait_secs: u64 },
     #[error("cancelled")]
     Cancelled,
     #[error("{0}")]
@@ -103,9 +109,18 @@ pub enum Error {
 }
 
 impl Error {
-    /// Whether repeating the request might succeed: [`Error::Other`] and [`Error::Unreachable`], not a refusal.
+    /// Whether repeating the request might succeed: [`Error::Other`], [`Error::Unreachable`] and, once its wait is over
+    /// ([`Error::wait`]), [`Error::RateLimited`]; not a refusal.
     pub fn is_transient(&self) -> bool {
-        matches!(self, Error::Other(_) | Error::Unreachable(_))
+        matches!(self, Error::Other(_) | Error::Unreachable(_) | Error::RateLimited { .. })
+    }
+
+    /// How long the remote wants to be left alone before the request is repeated, when it said.
+    pub fn wait(&self) -> Option<Duration> {
+        match self {
+            Error::RateLimited { wait_secs, .. } => Some(Duration::from_secs(*wait_secs)),
+            _ => None,
+        }
     }
 
     /// [`Error::Rejected`] for a client error the remote won't answer differently next time (any 4xx but 408 and
@@ -147,6 +162,7 @@ mod tests {
     fn unreachable_and_other_are_transient() {
         assert!(Error::Unreachable("x".into()).is_transient());
         assert!(Error::Other("x".into()).is_transient());
+        assert!(Error::RateLimited { message: "x".into(), wait_secs: 60 }.is_transient());
         assert!(!Error::Rejected("x".into()).is_transient());
         assert!(!Error::Forbidden("x".into()).is_transient());
     }
