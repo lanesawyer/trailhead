@@ -286,6 +286,7 @@ impl Plugin for InspectorPlugin {
             .init_resource::<RevertWindow>()
             .init_resource::<Latest>()
             .init_resource::<Settled>()
+            .init_resource::<Saved>()
             .init_resource::<InspectorState>()
             .init_resource::<OpenFolds>()
             // Registering a message twice is a no-op, so these are safe beside the mirror's and commands' own.

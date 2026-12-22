@@ -47,6 +47,24 @@ pub(super) enum Pending {
     Pick { old: Option<usize> },
 }
 
+/// The version each task was at once an edit from here was saved. The edit went on the version shown, so nothing but it
+/// lies between the two, and until the mirror has caught up the next edit goes on this one.
+#[derive(Resource, Debug, Default)]
+pub(super) struct Saved {
+    versions: HashMap<Subject, i64>,
+    /// The task each editor's save was for, while it is out.
+    out: HashMap<Entity, Subject>,
+}
+
+impl Saved {
+    /// The version of what is shown when it is one saved from here that the mirror doesn't have yet.
+    fn ahead(&self, state: &InspectorState) -> Option<i64> {
+        let view = state.0.as_ref()?;
+        let shown = view.task.as_ref()?.version;
+        self.versions.get(&view.subject).copied().filter(|v| *v > shown)
+    }
+}
+
 /// The PATCH an edit in place sends: only the field that changed, on the version the modal shows. `statuses` says what
 /// a status option means.
 pub fn edit_request(
@@ -79,20 +97,22 @@ pub(super) fn on_inline_edited(
     mut texts: Query<&mut InlineText>,
     state: Res<InspectorState>,
     connection: Res<State<Connection>>,
+    mut saved: ResMut<Saved>,
     mut submit: MessageWriter<Submit>,
 ) {
     let Ok(mut e) = edits.get_mut(edited.entity) else { return };
     let change = Change::Text(edited.new.clone());
     let request = match shown_text(&state, e.field) {
         // `If-Match` can't catch this one: it goes with the version the mirror has by now, the other change included.
-        Some(now) if now != edited.old => {
+        Some(now) if now != edited.old && saved.ahead(&state).is_none() => {
             Err("It changed while you were editing. Yours is kept: edit to save it over this one.".into())
         }
-        _ => edit_for(&state, &connection, e.field, &change, &e.statuses),
+        _ => edit_for(&state, &connection, &saved, e.field, &change, &e.statuses),
     };
     match request {
         Ok(request) => {
             e.pending = Some(Pending::Text { old: edited.old.clone(), new: edited.new.clone() });
+            saved.out.extend(state.0.as_ref().map(|v| (edited.entity, v.subject.clone())));
             submit.write(Submit { source: edited.entity, request });
         }
         Err(why) => {
@@ -110,12 +130,14 @@ pub(super) fn on_inline_chosen(
     mut fields: Query<&mut InlineField>,
     state: Res<InspectorState>,
     connection: Res<State<Connection>>,
+    mut saved: ResMut<Saved>,
     mut submit: MessageWriter<Submit>,
 ) {
     let Ok(mut e) = edits.get_mut(chosen.entity) else { return };
-    match edit_for(&state, &connection, e.field, &Change::Pick(chosen.new), &e.statuses) {
+    match edit_for(&state, &connection, &saved, e.field, &Change::Pick(chosen.new), &e.statuses) {
         Ok(request) => {
             e.pending = Some(Pending::Pick { old: chosen.old });
+            saved.out.extend(state.0.as_ref().map(|v| (chosen.entity, v.subject.clone())));
             submit.write(Submit { source: chosen.entity, request });
         }
         Err(why) => {
@@ -140,6 +162,7 @@ fn shown_text(state: &InspectorState, field: Field) -> Option<&str> {
 pub(super) fn edit_for(
     state: &InspectorState,
     connection: &State<Connection>,
+    saved: &Saved,
     field: Field,
     change: &Change,
     statuses: &[Status],
@@ -149,7 +172,7 @@ pub(super) fn edit_for(
     }
     let view = state.0.as_ref().ok_or("no task is shown")?;
     let facts = view.task.as_ref().ok_or("no task is shown")?;
-    edit_request(&key_of(view), facts.version, field, change, statuses)
+    edit_request(&key_of(view), saved.ahead(state).unwrap_or(facts.version), field, change, statuses)
 }
 
 /// The server answered an edit in place: it stays, or goes back with the reason. One that lost to another change
@@ -159,9 +182,13 @@ pub(super) fn answer_edits(
     mut edits: Query<&mut Edits>,
     mut texts: Query<&mut InlineText>,
     mut fields: Query<&mut InlineField>,
+    mut saved: ResMut<Saved>,
     mut refetch: MessageWriter<Refetch>,
 ) {
     for d in done.read() {
+        if let (Some(subject), Outcome::Ok { version: Some(v) }) = (saved.out.remove(&d.source), &d.outcome) {
+            saved.versions.insert(subject, *v);
+        }
         let Ok(mut e) = edits.get_mut(d.source) else { continue };
         let Some(pending) = e.pending.take() else { continue };
         let conflict = matches!(d.outcome, Outcome::Conflict { .. });
@@ -246,6 +273,12 @@ mod tests {
         answer(&mut app, title, Outcome::Ok { version: Some(5) });
         assert!(app.world().get::<Edits>(title).unwrap().pending.is_none());
         assert!(app.world().get::<InlineText>(title).unwrap().error().is_empty());
+
+        // Edited again before the stream has brought version 5: on the version the save was answered with.
+        app.world_mut().trigger(InlineEdited { entity: title, old: "do it well".into(), new: "do it now".into() });
+        let again = self::sent(&mut app);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].request.if_match, Some(5));
     }
 
     #[derive(Resource, Default)]

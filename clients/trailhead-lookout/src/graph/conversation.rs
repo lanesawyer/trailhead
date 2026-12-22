@@ -19,7 +19,7 @@ use trailhead_shell::connection::{Connection, ConnectionStatus};
 use super::{GraphPage, GraphView};
 use crate::board::Input;
 use crate::detail::{Detail, Followed};
-use crate::inspector::{Selection, Subject, clock, compose_request, describe};
+use crate::inspector::{Selection, Subject, clock, compose_request, describe, take_sent};
 use crate::widgets::{
     ButtonKind, Icon, Keyed, MessageEdit, Notice, Side, Tone, UiPlace, button, comment_icon, extent, field_well,
     message, notice, panel, row, scroll_body, scroll_frame, scrollbar, set_display, set_text, size, space, text_dim,
@@ -255,9 +255,15 @@ pub(super) struct ReplyNote;
 #[derive(Resource, Default)]
 pub(super) struct ThreadRows(Keyed<Said>);
 
-/// A reply in flight, which can't be sent twice.
-#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
-pub struct Replying(pub bool);
+/// A reply in flight, which can't be sent twice. Like [`super::approve::Approving`], an entity of its own that the
+/// answer goes back to.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub(super) struct Replying {
+    /// The spec task (an id) it is on.
+    plan: String,
+    /// The box as it was sent.
+    typed: String,
+}
 
 /// Spawns the panel, hidden, under `parent`: the turn line, the thread in a scrolling body, and the reply box.
 pub(super) fn spawn_conversation(commands: &mut Commands, rows: &mut ThreadRows, parent: Entity) {
@@ -385,7 +391,7 @@ fn gate_reply(
     view: Res<GraphView>,
     connection: Res<State<Connection>>,
     status: Option<Res<ConnectionStatus>>,
-    replying: Res<Replying>,
+    replying: Query<&Replying>,
     inputs: Query<&EditableText, With<ReplyInput>>,
     buttons: Query<(Entity, Has<InteractionDisabled>), With<ReplyButton>>,
     mut whys: Query<&mut Text, With<ReplyWhy>>,
@@ -395,7 +401,7 @@ fn gate_reply(
     let typed = inputs.iter().any(|t| !t.value().to_string().trim().is_empty());
     let why = if *connection.get() != Connection::Live {
         status.and_then(|s| s.reason.as_ref().map(ToString::to_string)).unwrap_or_else(|| "Not connected.".into())
-    } else if replying.0 {
+    } else if replying.iter().any(|r| r.plan == plan.id) {
         "Sending…".into()
     } else {
         reply_gate(plan).err().unwrap_or_default()
@@ -421,42 +427,47 @@ pub(super) fn on_reply(
     buttons: Query<(), (With<ReplyButton>, Without<InteractionDisabled>)>,
     inputs: Query<&EditableText, With<ReplyInput>>,
     view: Res<GraphView>,
-    mut replying: ResMut<Replying>,
+    replying: Query<&Replying>,
     mut submit: MessageWriter<Submit>,
+    mut commands: Commands,
 ) {
-    if !buttons.contains(activate.entity) || replying.0 {
+    if !buttons.contains(activate.entity) {
         return;
     }
     let Some(plan) = &view.plan else { return };
+    if replying.iter().any(|r| r.plan == plan.id) {
+        return;
+    }
     let Some(question) = &plan.question else { return };
     let typed = inputs.iter().map(|t| t.value().to_string()).find(|t| !t.trim().is_empty());
     let Some(typed) = typed else { return };
     let request = compose_request(&plan.key, CommentKind::Note, Some(question), &typed);
-    submit.write(Submit { source: activate.entity, request });
-    replying.0 = true;
+    let source = commands.spawn(Replying { plan: plan.id.clone(), typed }).id();
+    submit.write(Submit { source, request });
 }
 
-/// The reply's answer: on `Ok` the box is emptied, anything else is said under it and what was typed stays.
+/// The reply's answer: on `Ok` what was sent leaves the box, anything else is said under it and what was typed stays.
 pub(super) fn finish_reply(
     mut done: MessageReader<CommandDone>,
-    buttons: Query<(), With<ReplyButton>>,
+    replying: Query<&Replying>,
+    view: Res<GraphView>,
     mut inputs: Query<&mut EditableText, With<ReplyInput>>,
     notes: Query<Entity, With<ReplyNote>>,
-    mut replying: ResMut<Replying>,
     mut commands: Commands,
 ) {
     for d in done.read() {
-        if !buttons.contains(d.source) {
+        let Ok(Replying { plan, typed }) = replying.get(d.source) else { continue };
+        commands.entity(d.source).despawn();
+        if view.plan.as_ref().is_none_or(|p| p.id != *plan) {
             continue;
         }
-        replying.0 = false;
         let says = match describe(&d.outcome) {
             None => Notice::default(),
             Some(why) => Notice::new(Tone::Danger, format!("The reply wasn't sent: {why}")),
         };
         if matches!(d.outcome, Outcome::Ok { .. }) {
             for mut text in &mut inputs {
-                text.editor_mut().set_text("");
+                take_sent(&mut text, typed);
             }
         }
         for note in &notes {
@@ -692,11 +703,40 @@ mod tests {
         assert_eq!(sent[0].request.call.path(), format!("/v1/comments/{}/resolve", sid("c1")));
         assert_eq!(sent[0].request.call.body(), Some(json!({"answer": "sqlite"})));
         app.world_mut().write_message(CommandDone {
-            source: reply,
+            source: sent[0].source,
             id: trailhead_shell::commands::CommandId(1),
             outcome: Outcome::Ok { version: None },
         });
         settle(&mut app);
         assert_eq!(app.world().get::<EditableText>(input).unwrap().value().to_string(), "", "sent, so emptied");
+    }
+
+    /// The page and its button can go before the answer comes; the plan isn't left waiting for one (TRAIL-1751).
+    #[test]
+    fn a_reply_answered_after_the_page_was_left_doesnt_hold_up_the_next() {
+        let mut app = app();
+        type_reply(&mut app, "sqlite");
+        let reply = one::<ReplyButton>(&mut app);
+        app.world_mut().trigger(Activate { entity: reply });
+        let sent: Vec<Submit> =
+            app.world_mut().resource_mut::<bevy::ecs::message::Messages<Submit>>().drain().collect();
+        settle(&mut app);
+        app.world_mut().resource_mut::<NextState<View>>().set(View::Board);
+        settle(&mut app);
+        assert!(app.world().get_entity(reply).is_err(), "the button went with the page");
+        app.world_mut().trigger(OpenGraph(sid("s")));
+        settle(&mut app);
+        type_reply(&mut app, "postgres");
+        let reply = one::<ReplyButton>(&mut app);
+        assert!(app.world().get::<InteractionDisabled>(reply).is_some(), "the first is still on its way");
+        app.world_mut().write_message(CommandDone {
+            source: sent[0].source,
+            id: trailhead_shell::commands::CommandId(1),
+            outcome: Outcome::Ok { version: None },
+        });
+        settle(&mut app);
+        assert!(app.world().get::<InteractionDisabled>(reply).is_none());
+        let input = one::<ReplyInput>(&mut app);
+        assert_eq!(app.world().get::<EditableText>(input).unwrap().value().to_string(), "postgres", "typed since");
     }
 }

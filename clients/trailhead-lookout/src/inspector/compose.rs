@@ -29,13 +29,30 @@ pub struct Compose {
     pub kind: CommentKind,
     /// The question (its id and body) the box answers, if it does.
     pub answering: Option<(String, String)>,
+    /// What the box sent last, taken out of it once it went through; more may have been typed since.
+    pub sent: Option<Sent>,
     /// The box's input should take the keyboard once it exists.
     pub focus: bool,
 }
 
+/// What the comment box sent: the text, and the question (its id) it answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    typed: String,
+    answered: Option<String>,
+}
+
+/// Takes what was sent out of the input it was typed in, and leaves what was typed since.
+pub(crate) fn take_sent(text: &mut EditableText, sent: &str) {
+    let now = text.value().to_string();
+    if let Some(since) = now.strip_prefix(sent) {
+        text.editor_mut().set_text(since);
+    }
+}
+
 impl Default for Compose {
     fn default() -> Self {
-        Compose { subject: None, kind: CommentKind::Note, answering: None, focus: false }
+        Compose { subject: None, kind: CommentKind::Note, answering: None, sent: None, focus: false }
     }
 }
 
@@ -127,6 +144,9 @@ pub(super) fn on_compose_press(
         ComposePart::Send | ComposePart::SetAside => {
             let Some(view) = &state.0 else { return };
             let Some(source) = controls.0.get(&(view.subject.clone(), Action::Comment)).copied() else { return };
+            if sources.get(source) == Ok(&Control::Busy) {
+                return;
+            }
             let body = inputs
                 .iter()
                 .find(|(p, _)| **p == ComposePart::Input)
@@ -142,6 +162,7 @@ pub(super) fn on_compose_press(
             } else {
                 compose_request(&key_of(view), compose.kind, compose.answering.as_ref(), &body)
             };
+            compose.sent = Some(Sent { typed: body, answered: compose.answering.as_ref().map(|(id, _)| id.clone()) });
             submit.write(Submit { source, request });
             if let Ok(mut c) = sources.get_mut(source) {
                 *c = Control::Busy;
@@ -167,14 +188,17 @@ pub fn set_aside_request(key: &str, typed: &str) -> Request {
     Request::new(Call::SetAside { key: TaskKey(key.into()), note }, None)
 }
 
-/// Send is pressable only with something in the box and the connection live.
+/// Send is pressable only with something in the box, the connection live and nothing on its way.
 pub(super) fn gate_send(
     composers: Query<(Entity, &Shown, &Parts)>,
     inputs: Query<(Entity, &ComposePart, &EditableText)>,
     parents: Query<&ChildOf>,
     disabled: Query<Has<InteractionDisabled>>,
+    (state, controls, sources): (Res<InspectorState>, Res<Controls>, Query<&Control>),
     mut commands: Commands,
 ) {
+    let source = state.0.as_ref().and_then(|v| controls.0.get(&(v.subject.clone(), Action::Comment)));
+    let busy = source.is_some_and(|s| sources.get(*s) == Ok(&Control::Busy));
     for (composer, Shown(block), parts) in &composers {
         let (Block::Composer { live, .. }, Some(send)) = (block, parts.resolve) else { continue };
         let written = inputs
@@ -182,14 +206,14 @@ pub(super) fn gate_send(
             .filter(|(_, part, _)| **part == ComposePart::Input)
             .find(|(input, ..)| parents.iter_ancestors(*input).any(|a| a == composer))
             .is_some_and(|(_, _, text)| !text.value().to_string().trim().is_empty());
-        let off = !(*live && written);
+        let off = !(*live && written) || busy;
         if disabled.get(send) != Ok(off) {
             gate_button(&mut commands, send, !off);
         }
     }
 }
 
-/// A comment the box sent went through, or the task it answered was set aside: empty the box and stop answering.
+/// A comment the box sent went through, or the task it answered was set aside: take it out of the box and stop answering.
 pub(super) fn clear_sent(
     controls: Res<Controls>,
     state: Res<InspectorState>,
@@ -202,12 +226,13 @@ pub(super) fn clear_sent(
     if changed.get(*source) != Ok(&Control::Done) {
         return;
     }
+    let Some(sent) = compose.sent.take() else { return };
     for (part, mut text) in &mut inputs {
         if *part == ComposePart::Input {
-            text.editor_mut().set_text("");
+            take_sent(&mut text, &sent.typed);
         }
     }
-    if compose.answering.is_some() {
+    if sent.answered.is_some() && compose.answering.as_ref().map(|(id, _)| id) == sent.answered.as_ref() {
         compose.answering = None;
     }
 }
@@ -244,6 +269,29 @@ mod tests {
         *app.world_mut().get_mut::<Control>(sent[0].source).unwrap() = Control::Done;
         settle(&mut app);
         assert_eq!(app.world().get::<EditableText>(input).unwrap().value().to_string(), "");
+    }
+
+    #[test]
+    fn a_comment_on_its_way_cant_be_sent_twice_and_what_is_typed_meanwhile_stays() {
+        let mut app = app();
+        let input = composer_input(&mut app);
+        let set = |app: &mut App, words: &str| {
+            app.world_mut().get_mut::<EditableText>(input).unwrap().editor_mut().set_text(words);
+            settle(app);
+        };
+        set(&mut app, "looks good");
+        let send = compose_button(&mut app, ComposePart::Send);
+        app.world_mut().trigger(Activate { entity: send });
+        app.world_mut().trigger(Activate { entity: send });
+        let sent = sent(&mut app);
+        assert_eq!(sent.len(), 1);
+        settle(&mut app);
+        assert!(app.world().get::<InteractionDisabled>(send).is_some(), "still on its way");
+        set(&mut app, "looks good, and one more thing");
+        *app.world_mut().get_mut::<Control>(sent[0].source).unwrap() = Control::Done;
+        settle(&mut app);
+        assert_eq!(app.world().get::<EditableText>(input).unwrap().value().to_string(), ", and one more thing");
+        assert!(app.world().get::<InteractionDisabled>(send).is_none());
     }
 
     #[test]

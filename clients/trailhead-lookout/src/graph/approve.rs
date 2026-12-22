@@ -83,7 +83,7 @@ pub struct NodeBar(pub String);
 #[derive(Component, Debug, Clone, PartialEq, Eq, Default)]
 pub struct GradePick(pub String);
 
-/// The header's Approve button, which the answer goes back to.
+/// The header's Approve button.
 #[derive(Component)]
 pub struct ApproveButton;
 
@@ -95,9 +95,10 @@ pub(super) struct ApproveWhy;
 #[derive(Component)]
 pub(super) struct ApproveNote;
 
-/// An approval in flight, which can't be sent twice.
-#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
-pub struct Approving(pub bool);
+/// An approval in flight for the plan of this spec task (an id), which can't be sent twice. It is an entity of its own
+/// that the answer goes back to, since the button goes with the page and another plan's page has nothing to wait for.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub(super) struct Approving(String);
 
 /// Spawns a node's bar at the foot of its card: its grade dropdown, hidden unless the node is one to grade, with the
 /// node's menu ([`super::edit`]) after it, at the bar's end.
@@ -193,7 +194,7 @@ pub(super) fn gate_approve(
     choices: Res<GradeChoices>,
     connection: Res<State<Connection>>,
     status: Option<Res<ConnectionStatus>>,
-    approving: Res<Approving>,
+    approving: Query<&Approving>,
     buttons: Query<(Entity, Has<InteractionDisabled>), With<ApproveButton>>,
     whys: Query<Entity, With<ApproveWhy>>,
     mut texts: Query<&mut Text>,
@@ -208,7 +209,7 @@ pub(super) fn gate_approve(
         Some(Ok(_)) if !live => {
             status.and_then(|s| s.reason.as_ref().map(ToString::to_string)).unwrap_or_else(|| "Not connected.".into())
         }
-        Some(Ok(_)) if approving.0 => "Approving…".into(),
+        Some(Ok(_)) if view.plan.as_ref().is_some_and(|p| approving.iter().any(|a| a.0 == p.id)) => "Approving…".into(),
         Some(Ok(_)) => String::new(),
     };
     let on = matches!(wanted, Some(Ok(_))) && why.is_empty();
@@ -236,31 +237,36 @@ pub(super) fn on_approve(
     buttons: Query<(), (With<ApproveButton>, Without<InteractionDisabled>)>,
     view: Res<GraphView>,
     choices: Res<GradeChoices>,
-    mut approving: ResMut<Approving>,
+    approving: Query<&Approving>,
     mut submit: MessageWriter<Submit>,
+    mut commands: Commands,
 ) {
-    if !buttons.contains(activate.entity) || approving.0 {
+    if !buttons.contains(activate.entity) {
         return;
     }
     let (Some(plan), Some(Ok(grades))) = (&view.plan, approval(&view, &choices)) else { return };
-    submit.write(Submit { source: activate.entity, request: approve_request(&plan.key, grades) });
-    approving.0 = true;
+    if approving.iter().any(|a| a.0 == plan.id) {
+        return;
+    }
+    let source = commands.spawn(Approving(plan.id.clone())).id();
+    submit.write(Submit { source, request: approve_request(&plan.key, grades) });
 }
 
 /// Approve's answer: on `Ok` the stream brings the graded tasks and the approved plan, so the dropdowns and Approve
 /// go; anything else is said beside Approve.
 pub(super) fn finish_approve(
     mut done: MessageReader<CommandDone>,
-    buttons: Query<(), With<ApproveButton>>,
+    approving: Query<&Approving>,
+    view: Res<GraphView>,
     notes: Query<Entity, With<ApproveNote>>,
-    mut approving: ResMut<Approving>,
     mut commands: Commands,
 ) {
     for d in done.read() {
-        if !buttons.contains(d.source) {
+        let Ok(Approving(plan)) = approving.get(d.source) else { continue };
+        commands.entity(d.source).despawn();
+        if view.plan.as_ref().is_none_or(|p| p.id != *plan) {
             continue;
         }
-        approving.0 = false;
         let says = match describe(&d.outcome) {
             None => Notice::default(),
             Some(why) => Notice::new(Tone::Danger, format!("Not approved: {why}")),

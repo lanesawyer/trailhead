@@ -329,11 +329,13 @@ pub fn build(
             })
         }
         Subject::Task(id) => {
-            // The fetched copy is the newer, when there is one for this task.
-            let task = detail
-                .map(|d| &d.task)
-                .filter(|t| t.id.to_string() == *id)
-                .or_else(|| input.tasks.iter().find(|t| t.id.to_string() == *id))?;
+            let mirrored = input.tasks.iter().find(|t| t.id.to_string() == *id);
+            let detail = detail.filter(|d| d.task.id.to_string() == *id);
+            // The newer copy: a fetch can be ahead of the stream, and the stream ahead of the next fetch.
+            let task = match (detail.map(|d| &d.task), mirrored) {
+                (Some(fetched), Some(mirrored)) if mirrored.version > fetched.version => mirrored,
+                (fetched, mirrored) => fetched.or(mirrored)?,
+            };
             let status = task.status;
             let is_factory = crate::factory::factory_ran(task);
             let run = RunRecord::of(task).ok();
@@ -464,8 +466,8 @@ pub(super) fn facts(
         .collect();
 
     let claim = match detail {
-        Some(d) => d.claim.clone(),
-        None => live_claims(input.claims, input.now).get(&task.id).map(|c| (*c).clone()),
+        Some(d) if d.task.version >= task.version => d.claim.clone(),
+        _ => live_claims(input.claims, input.now).get(&task.id).map(|c| (*c).clone()),
     }
     .filter(|c| c.is_live(input.now))
     .map(|c| format!("{}, {}", name_of(c.holder_id), text.lease(&c, input.now)));
@@ -672,6 +674,15 @@ mod tests {
         assert!(facts.claim.unwrap().starts_with("factory/trail-7-a1, until "));
         assert_eq!(facts.run, ["attempt 2", "sandbox trail-7-a1"]);
         assert_eq!(facts.details.last().unwrap(), "version 4");
+
+        // The stream has a newer copy than the fetch: that one is shown, still with what only the fetch has.
+        let mut ahead = fixture();
+        ahead.tasks[0].version = 5;
+        ahead.tasks[0].title = "do it better".into();
+        let fetched = Fetched { detail: Some(&detail), ..Fetched::default() };
+        let facts = build(ahead.input(), &latest(), &Subject::Task(sid("t7")), fetched).unwrap().task.unwrap();
+        assert_eq!((facts.version, facts.title.as_str()), (5, "do it better"));
+        assert_eq!(facts.links, ["blocked by TRAIL-3", "blocks TRAIL-9, TRAIL-10"]);
 
         // Without the fetch there are no dependencies yet, and a failed fetch says why.
         let v = build(

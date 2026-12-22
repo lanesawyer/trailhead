@@ -36,10 +36,10 @@ pub mod approve;
 pub mod conversation;
 pub mod edit;
 
-use approve::{Approving, NodeBar};
+use approve::NodeBar;
 pub use approve::{GradeChoices, approval, approve_request, chosen};
 
-use conversation::{PlanDetail, Replying, ThreadRows};
+use conversation::{PlanDetail, ThreadRows};
 pub use conversation::{PlanView, Said, Thread, Turn, build_plan, reply_gate};
 
 /// Shows the graph of the subtasks of the task with this id.
@@ -257,9 +257,7 @@ impl Plugin for GraphPlugin {
         app.add_plugins(DetailPlugin::<GraphPage>::default())
             .init_resource::<GraphPage>()
             .init_resource::<GraphView>()
-            .init_resource::<Replying>()
             .init_resource::<GradeChoices>()
-            .init_resource::<Approving>()
             .add_observer(approve::on_pick)
             .add_observer(on_open)
             .add_observer(on_opens_graph)
