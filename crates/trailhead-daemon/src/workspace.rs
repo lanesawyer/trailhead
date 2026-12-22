@@ -17,6 +17,11 @@ const OUTPUT_TAIL: usize = 16 * 1024;
 /// Content-Length, 32 MiB at most). Set to that limit, a fetch is chunked only if the gateway would refuse it anyway.
 const POST_BUFFER: &str = "http.postBuffer=33554432";
 
+/// Git gives up on a transfer once nothing at all has come for this many seconds; left to itself it waits for ever, and
+/// a clone behind a connection that had died held its sandbox until someone looked (TRAIL-1485). A server busy counting
+/// objects sends a keepalive every few seconds.
+const GIT_STALL_SECS: &str = "120";
+
 /// How long one run of a repo's shots command may take, building included, before it is given up on.
 const SHOTS_PATIENCE: Duration = Duration::from_secs(20 * 60);
 
@@ -244,6 +249,8 @@ impl GitWorkspace {
         let out = Command::new("git")
             .args(["-c", POST_BUFFER])
             .args(args)
+            .env("GIT_HTTP_LOW_SPEED_LIMIT", "1")
+            .env("GIT_HTTP_LOW_SPEED_TIME", GIT_STALL_SECS)
             .envs(self.git_env.clone())
             .current_dir(cwd)
             .stdin(Stdio::null())
@@ -300,10 +307,13 @@ impl Workspace for GitWorkspace {
         if let Some(branch) = &req.branch {
             // A rework builds on the PR branch's head, so what it publishes lands on top of it; a
             // reviewer checks out the same head, so it reads the code the PR proposes.
-            let fetched = self.git(&self.dir, &["fetch", "--quiet", "origin", branch]).await;
-            // A branch that was never pushed isn't an error when the request allows it: the work starts at the base.
-            if fetched.is_ok() || !req.branch_if_present {
-                fetched?;
+            // A branch that was never pushed isn't an error when the request allows it: the work starts at the base. The
+            // remote is asked, since a fetch that failed says nothing of the kind, and work started at the base while
+            // the branch is there can't be published.
+            let head = format!("refs/heads/{branch}");
+            if !req.branch_if_present || !self.git_output(&self.dir, &["ls-remote", "origin", &head]).await?.is_empty()
+            {
+                self.git(&self.dir, &["fetch", "--quiet", "origin", branch]).await?;
                 self.git(&self.dir, &["checkout", "--quiet", "--force", "-B", branch, &format!("origin/{branch}")])
                     .await?;
             }

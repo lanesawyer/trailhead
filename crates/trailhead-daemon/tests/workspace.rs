@@ -756,6 +756,67 @@ async fn changed_files_leaves_out_base_changes_merged_in_by_a_rework() {
 }
 
 #[tokio::test]
+async fn a_pushed_branch_that_cant_be_fetched_fails_the_prepare_instead_of_starting_over_from_the_base() {
+    let root = tempfile::tempdir().unwrap();
+    let src = upstream(root.path());
+    let bare = root.path().join("remote/acme/widget.git");
+    git(&src, &["checkout", "--quiet", "-b", "factory/trail-1"]);
+    std::fs::write(src.join("new.txt"), "new\n").unwrap();
+    git(&src, &["add", "."]);
+    git(&src, &["commit", "--quiet", "-m", "new"]);
+    git(&src, &["push", "--quiet", bare.to_str().unwrap(), "factory/trail-1"]);
+    // The remote lists the branch but can't send it.
+    let blob = rev(&src, "HEAD:new.txt");
+    std::fs::remove_file(bare.join("objects").join(&blob[..2]).join(&blob[2..])).unwrap();
+
+    let remote = format!("file://{}", root.path().join("remote").display());
+    let ws = GitWorkspace::with_remote(root.path().join("work/widget"), remote);
+    let req = PrepareRequest {
+        repo: Repo { owner: "acme".into(), name: "widget".into() },
+        base_branch: "main".into(),
+        branch: Some("factory/trail-1".into()),
+        branch_if_present: true,
+        merge_base: false,
+        trim: None,
+        disk_warn_bytes: None,
+        disk_limit_bytes: None,
+        setup: None,
+        tools: Default::default(),
+        tool_hosts: Default::default(),
+        env: Default::default(),
+    };
+    let failed = ws.prepare(&req).await.unwrap_err().to_string();
+    assert!(failed.contains("fetch"), "{failed}");
+}
+
+#[tokio::test]
+async fn a_clone_from_a_server_that_goes_quiet_is_given_up_on() {
+    let root = tempfile::tempdir().unwrap();
+    // Takes connections and never answers one.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let ws =
+        GitWorkspace::with_remote(root.path().join("work/widget"), format!("http://{}", silent.local_addr().unwrap()))
+            .with_git_env("GIT_HTTP_LOW_SPEED_TIME", "1");
+    let req = PrepareRequest {
+        repo: Repo { owner: "acme".into(), name: "widget".into() },
+        base_branch: "main".into(),
+        branch: None,
+        branch_if_present: false,
+        merge_base: false,
+        trim: None,
+        disk_warn_bytes: None,
+        disk_limit_bytes: None,
+        setup: None,
+        tools: Default::default(),
+        tool_hosts: Default::default(),
+        env: Default::default(),
+    };
+    let prepared = tokio::time::timeout(std::time::Duration::from_secs(30), ws.prepare(&req));
+    let failed = prepared.await.expect("the clone is still waiting").unwrap_err().to_string();
+    assert!(failed.contains("clone"), "{failed}");
+}
+
+#[tokio::test]
 async fn a_branch_published_through_the_api_counts_as_published_and_a_resume_builds_on_it() {
     let root = tempfile::tempdir().unwrap();
     upstream(root.path());
