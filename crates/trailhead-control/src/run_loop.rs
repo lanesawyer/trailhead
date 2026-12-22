@@ -162,8 +162,10 @@ impl Factory {
                     Ok((id, Err(e))) => {
                         reviews.remove(&id);
                         let key = keys.remove(&id);
-                        tracing::warn!(task = key.as_ref().map(|k| k.0.as_str()), error = %e, "run failed; reconciling");
-                        self.status.error(format!("{} failed: {e}", key.as_ref().map_or("a run", |k| k.0.as_str())));
+                        // Whoever handled the failure logged it whole.
+                        let gist = messages::gist(&e.to_string());
+                        tracing::warn!(task = key.as_ref().map(|k| k.0.as_str()), error = %gist, "run failed; reconciling");
+                        self.status.error(format!("{} failed: {gist}", key.as_ref().map_or("a run", |k| k.0.as_str())));
                         dirty = true;
                     }
                     Err(e) => {
@@ -211,7 +213,7 @@ impl Factory {
     }
 
     /// The ready tasks to start now, each with the target it goes to: what the sandbox caps, backoffs and a usage
-    /// pause leave of the queue. `busy` are the tasks this process is already on, `running` how many runs and
+    /// pause leave of the queue, and only one of them during an outage. `busy` are the tasks this process is already on, `running` how many runs and
     /// reviews that is, and `reviewing` how many of those are reviews, which take no place in the cap.
     async fn startable(
         &self,
@@ -225,7 +227,8 @@ impl Factory {
         self.status.usage(self.host.usage());
         let paused = self.usage_paused();
         self.tell_pause().await;
-        if paused {
+        self.tell_outage().await;
+        if paused || self.outage.holds_all() {
             return Ok(Vec::new());
         }
         let mut others = self.held_by_others(busy).await?;
@@ -236,7 +239,7 @@ impl Factory {
         }
         // Skipped before taking `room`, so a task still backing off at the head of the queue can't keep the ones
         // behind it from starting (TRAIL-756).
-        let startable: Vec<Task> = self
+        let mut startable: Vec<Task> = self
             .ready_graded()
             .await?
             .into_iter()
@@ -244,6 +247,7 @@ impl Factory {
             // A reviewer's breach whose park was cut short isn't rework: reconcile finishes the park for a human first.
             .filter(|t| !matches!(phase(t, self.tracker.agent(), false), Phase::ReviewBreachUnparked { .. }))
             .collect();
+        self.outage.rotate(&mut startable);
         if room == 0 && !startable.iter().any(|t| others.contains(&t.key)) {
             if starvation_is_parked_tasks(running, reviewing, others.len(), self.config.repo.max_sandboxes) {
                 self.warn_if_starved(&others).await;
@@ -280,7 +284,11 @@ impl Factory {
                 tracing::info!("{}", messages::no_target_has_room(&task.key));
                 continue;
             };
+            self.outage.probing(&task.key);
             placed.push((task, target));
+            if self.outage.on() {
+                break;
+            }
         }
         Ok(placed)
     }

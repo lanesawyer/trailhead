@@ -445,6 +445,11 @@ impl LocalDaemon {
         }
     }
 
+    /// Lets prepares pass again, whatever [`FakeDaemon::fail_prepares`] still had queued.
+    pub fn mend_prepares(&self) {
+        self.workspace.prepare_errors.lock().unwrap().clear();
+    }
+
     /// Makes the next `times` prepares that run a `setup` check fail it with this output, as a build that no longer
     /// compiles would.
     pub fn fail_setups(&self, times: usize, output: &str) {

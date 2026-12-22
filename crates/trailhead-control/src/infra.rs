@@ -34,7 +34,7 @@ pub(crate) struct Setback {
     pub failures: u32,
     /// Resource waits in a row, this one included.
     pub waits: u32,
-    /// Whether the host is short of a resource, which is waited out and never counted as a failure.
+    /// Whether the host is short of a resource or an outage is on, which is waited out and never counted as a failure.
     pub waiting: bool,
     /// Why the task is parked, if it is.
     pub park: Option<Park>,
@@ -45,12 +45,22 @@ impl Setback {
     /// Decides on `error`. `prior` is the count the tracker holds and `held` the (failures, waits) kept in memory,
     /// which cover a tracker that didn't take the write. `broken_base` is the caller's finding that `setup` has
     /// failed often enough to blame the base branch.
-    pub(crate) fn decide(error: &Error, prior: Option<u32>, held: (u32, u32), max: u32, broken_base: bool) -> Setback {
+    /// Under an `outage` the environment is at fault and the person has been told: nothing is counted or parked.
+    pub(crate) fn decide(
+        error: &Error,
+        prior: Option<u32>,
+        held: (u32, u32),
+        max: u32,
+        broken_base: bool,
+        outage: bool,
+    ) -> Setback {
         let prior = prior.unwrap_or(0);
         let failures = prior.max(held.0) + 1;
         let waits = held.1 + 1;
-        let waiting = matches!(error, Error::Unavailable(_));
-        let park = if broken_base {
+        let waiting = outage || matches!(error, Error::Unavailable(_));
+        let park = if outage {
+            None
+        } else if broken_base {
             Some(Park::BrokenBase)
         } else if matches!(error, Error::Rejected(_)) {
             Some(Park::Rejected)
@@ -183,37 +193,45 @@ mod tests {
 
     #[test]
     fn failures_count_up_to_the_limit_then_park_and_the_count_starts_again() {
-        let first = Setback::decide(&other(), None, (0, 0), 3, false);
+        let first = Setback::decide(&other(), None, (0, 0), 3, false, false);
         assert_eq!((first.failures, first.park, first.recorded()), (1, None, 1));
-        let third = Setback::decide(&other(), Some(2), (0, 0), 3, false);
+        let third = Setback::decide(&other(), Some(2), (0, 0), 3, false, false);
         assert_eq!((third.failures, third.park, third.recorded(), third.unparked()), (3, Some(Park::Limit), 0, 3));
     }
 
     #[test]
     fn the_count_in_memory_stands_in_for_one_the_tracker_didnt_take() {
-        let setback = Setback::decide(&other(), Some(1), (2, 0), 3, false);
+        let setback = Setback::decide(&other(), Some(1), (2, 0), 3, false, false);
         assert_eq!((setback.failures, setback.park), (3, Some(Park::Limit)));
     }
 
     #[test]
     fn a_wait_for_a_resource_is_not_counted_and_parks_only_after_many_in_a_row() {
         let full = Error::Unavailable("disk".into());
-        let waiting = Setback::decide(&full, Some(2), (2, 3), 3, false);
+        let waiting = Setback::decide(&full, Some(2), (2, 3), 3, false, false);
         assert_eq!((waiting.park, waiting.waits, waiting.recorded()), (None, 4, 2), "past the limit, but only waiting");
-        let last = Setback::decide(&full, Some(2), (2, MAX_RESOURCE_WAITS - 1), 3, false);
+        let last = Setback::decide(&full, Some(2), (2, MAX_RESOURCE_WAITS - 1), 3, false, false);
         assert_eq!((last.park, last.recorded(), last.unparked()), (Some(Park::Waited), 0, 2));
     }
 
     #[test]
     fn a_refusal_for_good_and_a_broken_base_park_at_once() {
-        let refused = Setback::decide(&Error::Rejected("422".into()), None, (0, 0), 3, false);
+        let refused = Setback::decide(&Error::Rejected("422".into()), None, (0, 0), 3, false, false);
         assert_eq!(refused.park, Some(Park::Rejected));
-        let broken = Setback::decide(&Error::SetupFailed("cargo".into()), None, (0, 0), 3, true);
+        let broken = Setback::decide(&Error::SetupFailed("cargo".into()), None, (0, 0), 3, true, false);
         assert_eq!(broken.park, Some(Park::BrokenBase));
     }
 
     #[test]
+    fn nothing_is_counted_or_parked_under_an_outage() {
+        for error in [other(), Error::Rejected("422".into()), Error::SetupFailed("cargo".into())] {
+            let setback = Setback::decide(&error, Some(2), (2, MAX_RESOURCE_WAITS), 3, true, true);
+            assert_eq!((setback.park, setback.recorded()), (None, 2), "{error}");
+        }
+    }
+
+    #[test]
     fn a_limit_of_zero_parks_on_the_first_failure() {
-        assert_eq!(Setback::decide(&other(), None, (0, 0), 0, false).park, Some(Park::Limit));
+        assert_eq!(Setback::decide(&other(), None, (0, 0), 0, false, false).park, Some(Park::Limit));
     }
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 use trailhead_factory::{
     CheckpointId, Egress, Error, Labels, PrepareRequest, Result, Role, RunPhase, Sandbox, SandboxId, SandboxSpec, Task,
-    TaskKey, install_host_allowed, label,
+    TaskKey, install_host_allowed, label, messages,
 };
 
 use crate::timing::backoff;
@@ -48,7 +48,9 @@ impl Factory {
         let took_ms = millis(began.elapsed());
         match &result {
             Ok(()) => tracing::info!(sandbox = %sandbox.name, cold, took_ms, "sandbox prepared"),
-            Err(e) => tracing::info!(sandbox = %sandbox.name, cold, took_ms, error = %e, "sandbox prepare failed"),
+            Err(e) => {
+                tracing::info!(sandbox = %sandbox.name, cold, took_ms, error = %messages::gist(&e.to_string()), "sandbox prepare failed");
+            }
         }
         result
     }
@@ -145,6 +147,24 @@ impl Factory {
     /// The prepared checkout becomes the new warm checkpoint when the old one has gone stale (TRAIL-707).
     /// A rework whose `setup` fails still gets its sandbox, with the failure output returned beside it.
     pub(crate) async fn acquire_worker(
+        &self,
+        p: &Placed,
+        task: &Task,
+        branch: Option<String>,
+        branch_if_present: bool,
+        merge_base: bool,
+    ) -> Result<(Sandbox, Option<String>)> {
+        let acquired = self.acquire(p, task, branch, branch_if_present, merge_base).await;
+        match &acquired {
+            Ok((_, None)) => self.outage.prepare_passed(),
+            // A rework that starts although its `setup` failed says nothing either way: its own branch may be broken.
+            Ok((_, Some(_))) => {}
+            Err(e) => self.outage.prepare_failed(&task.key, e),
+        }
+        acquired
+    }
+
+    async fn acquire(
         &self,
         p: &Placed,
         task: &Task,
@@ -358,7 +378,7 @@ impl Factory {
             // rather than destroyed as broken. Release restores a warm checkpoint, so a sandbox that was idle
             // returns to the pool; a new one has none yet (the checkpoint comes after a good prepare) and is
             // destroyed, costing nothing a retry wouldn't pay again, as `setup` would fail on it too.
-            tracing::warn!(sandbox = %sandbox.name, error = %e, "setup failed on a fresh run; releasing the sandbox");
+            tracing::warn!(sandbox = %sandbox.name, error = %messages::gist(&e.to_string()), "setup failed on a fresh run; releasing the sandbox");
             self.give_back(sandbox, busy).await;
             return;
         }
@@ -367,11 +387,11 @@ impl Factory {
         // again and again means the sandbox itself is the problem, so it leaves the pool.
         let failures = self.pool.prepare_failed(&sandbox.id);
         if failures < PREPARE_FAILURES_BEFORE_DESTROY {
-            tracing::warn!(sandbox = %sandbox.name, error = %e, failures, "prepare failed; releasing the sandbox");
+            tracing::warn!(sandbox = %sandbox.name, error = %messages::gist(&e.to_string()), failures, "prepare failed; releasing the sandbox");
             self.give_back(sandbox, busy).await;
             return;
         }
-        tracing::warn!(sandbox = %sandbox.name, error = %e, failures, "prepare failed repeatedly; destroying the sandbox");
+        tracing::warn!(sandbox = %sandbox.name, error = %messages::gist(&e.to_string()), failures, "prepare failed repeatedly; destroying the sandbox");
         self.pool.prepare_passed(&sandbox.id);
         if let Err(d) = self.destroy_sandbox(sandbox).await {
             tracing::warn!(sandbox = %sandbox.name, error = %d, "couldn't destroy a sandbox that failed to prepare; reconcile will");

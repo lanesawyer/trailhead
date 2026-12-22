@@ -508,6 +508,19 @@ pub fn repeated_failure_question(before: &str, reason: &str) -> String {
     )
 }
 
+/// An error short enough for a question, a notification or a second log line: as it is when it's short, else the last
+/// line that says `error` (the last line of all when none does), cut to fit. Tools end long output with it.
+pub fn gist(error: &str) -> String {
+    const MAX: usize = 500;
+    let error = error.trim();
+    if error.chars().count() <= MAX {
+        return error.to_string();
+    }
+    let lines = || error.lines().map(str::trim).filter(|l| !l.is_empty());
+    let line = lines().rfind(|l| l.to_lowercase().contains("error")).or_else(|| lines().next_back()).unwrap_or(error);
+    if line.chars().count() <= MAX { line.to_string() } else { line.chars().take(MAX).chain(['…']).collect() }
+}
+
 /// Why a task is parked when the infrastructure kept failing under a worker.
 pub fn infra_question(failures: u32, max: u32, error: &str) -> String {
     format!(

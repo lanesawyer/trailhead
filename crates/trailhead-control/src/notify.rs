@@ -1,14 +1,15 @@
 //! The notifications the factory raises for what the task engine can't see on its own
-//! (`docs/factory/operating.md#notifications`): a PR that waits on a person's review, and a usage pause. A park is a
+//! (`docs/factory/operating.md#notifications`): a PR that waits on a person's review, a usage pause, and an outage. A park is a
 //! question, which the engine already tells the person about. Raising or resolving one is best-effort: a failure is
 //! logged and never holds up a run, a record or a park.
 
 use trailhead_factory::{
     GateKind, MergeDecision, NOTICE_PAUSED, NOTICE_REVIEW, Notice, NotificationAction, PrGrade, PrRef, RunPatch,
-    Status, Task, TaskKey,
+    Status, Task, TaskKey, messages,
 };
 
 use crate::Factory;
+use crate::outage::OutageChange;
 use crate::timing::unix_now;
 
 /// The subject of the one notification a usage pause raises.
@@ -69,6 +70,23 @@ fn pause_notice(window: &str, used: u32, limit: Option<u32>, resets_at: i64) -> 
              `pause_at` in the user config's `[factory]` sets how full a window may get."
         ),
         subject: PAUSE_SUBJECT.into(),
+        task: None,
+        actions: Vec::new(),
+    }
+}
+
+fn outage_notice(repo: &str, subject: String, tasks: usize, error: &str) -> Notice {
+    Notice {
+        kind: NOTICE_PAUSED.into(),
+        title: format!("The factory paused on {repo}: {tasks} tasks in a row failed to prepare"),
+        body: format!(
+            "Preparing a sandbox failed on {tasks} different tasks with no success between them, so the cause is the \
+             factory's environment or the base branch, not the tasks. They stay in the queue, and one is tried every 5 \
+             to 30 minutes; runs start as usual once one prepares. The last error: {}\n\nThe factory's log has the \
+             whole output.",
+            messages::gist(error)
+        ),
+        subject,
         task: None,
         actions: Vec::new(),
     }
@@ -150,6 +168,22 @@ impl Factory {
             && let Err(e) = self.tracker.notify(&pause_notice(&window, used, limit, resets_at)).await
         {
             tracing::warn!(error = %e, "couldn't tell the person the factory paused");
+        }
+    }
+
+    /// Tells the person about an outage starting or ending, if it did since the last pass.
+    pub(crate) async fn tell_outage(&self) {
+        let Some(change) = self.outage.take_change() else { return };
+        let repo = self.config.repo.repo().slug();
+        let subject = format!("outage:{repo}");
+        // One from before a restart may still be open: one at a time.
+        if let Err(e) = self.tracker.resolve_notices(&subject).await {
+            tracing::warn!(error = %e, "couldn't resolve the outage's notification");
+        }
+        if let OutageChange::Started { tasks, error } = change
+            && let Err(e) = self.tracker.notify(&outage_notice(&repo, subject, tasks, &error)).await
+        {
+            tracing::warn!(error = %e, "couldn't tell the person about the outage");
         }
     }
 }

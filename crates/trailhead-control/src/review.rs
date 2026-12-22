@@ -265,7 +265,7 @@ impl Factory {
         // A deliberate stop gives the round back like a failure, but isn't one: no count, no backoff, no parking.
         let cancelled = matches!(error, Error::Cancelled);
         let max = self.config.repo.max_infra_failures.max(1);
-        let setback = Setback::decide(&error, prior, self.held_setbacks(&task.key), max, false);
+        let setback = Setback::decide(&error, prior, self.held_setbacks(&task.key), max, false, self.outage.on());
         let Setback { failures, waits, waiting, .. } = setback;
         let park = setback.park.filter(|_| !cancelled);
         if cancelled {

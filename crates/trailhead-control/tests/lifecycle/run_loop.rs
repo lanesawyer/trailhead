@@ -1085,3 +1085,63 @@ async fn a_failed_raise_of_the_pause_still_pauses() {
     assert!(r.factory.tick().await.unwrap().is_empty(), "paused all the same");
     assert!(r.tracker.notices().is_empty());
 }
+
+fn outage_rig() -> Rig {
+    rig_with(&CONFIG.replace("name = \"trailhead\"", "name = \"trailhead\"\nmax_sandboxes = 2\nmax_infra_failures = 2"))
+}
+
+#[tokio::test(start_paused = true)]
+async fn prepares_failing_on_one_task_after_another_pause_the_queue_instead_of_parking_it() {
+    let r = outage_rig();
+    let keys: Vec<TaskKey> = (0..4).map(|n| r.tracker.add_task("TRAIL", &format!("Task {n}"), "")).collect();
+    let mise = format!("{}\nmise ERROR rustup: Invalid cross-device link", "downloading\n".repeat(200));
+    r.daemon.fail_prepares(100, &mise);
+
+    for _ in 0..3 {
+        r.factory.tick().await.unwrap_err();
+    }
+    assert!(r.factory.tick().await.unwrap().is_empty(), "nothing starts until the first try is due");
+    let open = r.tracker.open_notices();
+    assert_eq!(open.len(), 1, "told once: {open:?}");
+    assert_eq!(open[0].kind, trailhead_factory::NOTICE_PAUSED);
+    assert!(open[0].body.contains("cross-device link") && !open[0].body.contains("downloading"), "{}", open[0].body);
+    let tried = r.daemon.prepares_started();
+
+    for n in 1..=12 {
+        tokio::time::advance(std::time::Duration::from_secs(31 * 60)).await;
+        r.factory.tick().await.unwrap_err();
+        assert_eq!(r.daemon.prepares_started(), tried + n, "one task at a time");
+    }
+    for key in &keys {
+        assert_eq!(r.tracker.task(key).status, Status::Open, "no task is parked for it");
+    }
+    assert_eq!(r.tracker.open_notices().len(), 1);
+
+    r.daemon.mend_prepares();
+    for _ in 0..3 {
+        r.harness.push(Role::Worker, Script::new(changes()));
+        r.harness.push(Role::Reviewer, Script::new(approve()));
+    }
+    tokio::time::advance(std::time::Duration::from_secs(31 * 60)).await;
+    assert_eq!(r.factory.tick().await.unwrap().len(), 1);
+    assert_eq!(r.factory.tick().await.unwrap().len(), 2, "as many as there is room for again");
+    assert!(r.tracker.open_notices().is_empty(), "resolved when a prepare passes");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_good_prepare_between_failures_is_no_outage() {
+    let r = outage_rig();
+    for n in 0..4 {
+        let task = r.tracker.add_task("TRAIL", &format!("Task {n}"), "");
+        if n == 2 {
+            r.harness.push(Role::Worker, Script::new(changes()));
+            r.harness.push(Role::Reviewer, Script::new(approve()));
+            r.factory.run_task(&r.tracker.task(&task)).await.unwrap();
+        } else {
+            r.daemon.fail_prepares(1, "the clone failed");
+            r.factory.run_task(&r.tracker.task(&task)).await.unwrap_err();
+        }
+    }
+    r.factory.tick().await.unwrap();
+    assert!(r.tracker.notices().is_empty());
+}

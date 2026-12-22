@@ -542,10 +542,13 @@ impl Factory {
             0
         };
         let broken_base = setup_failures >= SETUP_FAILURES_TO_PARK;
-        let setback = Setback::decide(&error, prior, self.held_setbacks(&task.key), max, broken_base);
+        let setback = Setback::decide(&error, prior, self.held_setbacks(&task.key), max, broken_base, self.outage.on());
         let Setback { failures, waits, waiting, .. } = setback;
         tracing::warn!(task = %task.key, %error, failures, max, waiting, waits, "infrastructure failure; the attempt doesn't count");
-        if setback.park.is_none() {
+        if self.outage.on() {
+            // The outage decides when a task is tried next, so no wait of its own outlasts it.
+            self.backoff.hold(&task.key, setback.unparked(), Duration::ZERO);
+        } else if setback.park.is_none() {
             self.back_off(&task.key, &setback);
         }
         // Before the release: when the run's sub-agent holds the claim, only it can report.
@@ -566,7 +569,7 @@ impl Factory {
                 Park::BrokenBase => messages::setup_failed_question(setup_failures, &error.to_string()),
                 Park::Rejected => messages::rejected_question(&error.to_string()),
                 Park::Waited => messages::resource_wait_question(waits, &error.to_string()),
-                Park::Limit => messages::infra_question(failures, max, &error.to_string()),
+                Park::Limit => messages::infra_question(failures, max, &messages::gist(&error.to_string())),
             };
             if !held && let Err(e) = sub.claim(&task.key).await {
                 tracing::warn!(task = %task.key, error = %e, "couldn't claim the task to park it");

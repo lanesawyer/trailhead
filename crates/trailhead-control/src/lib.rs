@@ -16,6 +16,7 @@ mod lifecycle;
 pub mod logs;
 mod merger;
 mod notify;
+mod outage;
 mod person;
 mod phase;
 mod place;
@@ -225,6 +226,7 @@ pub struct Factory {
     merger: MergerState,
     pool: PoolState,
     backoff: Backoff,
+    outage: outage::Outage,
     /// What every repo's factory on this host shares: usage readings, the pause log and the cross-repo sandbox cap.
     host: Arc<Host>,
     /// The tasks holding the sandboxes last reported as starving ready ones, each with whether it is parked, so a
@@ -377,6 +379,7 @@ impl Factory {
             merger,
             pool: PoolState::default(),
             backoff: Backoff::default(),
+            outage: outage::Outage::default(),
             host,
             starved: Mutex::default(),
             ungraded: Mutex::default(),
