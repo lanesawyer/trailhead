@@ -52,6 +52,11 @@ mod tests {
         let refused = only_launcher(&shell).err().expect("the lock is held").to_string();
         assert!(refused.contains("already running") && refused.contains("launcher.lock"), "{refused}");
         drop(first);
-        only_launcher(&shell).expect("free once the first launcher is gone");
+        // A child another test starts holds a copy of the lock's descriptor from its fork until its exec.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while let Err(e) = only_launcher(&shell) {
+            assert!(std::time::Instant::now() < deadline, "free once the first launcher is gone: {e}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 }
