@@ -118,7 +118,7 @@ impl Factory {
             self.run_metered(&sandbox, Begin::Start(Box::new(req)), &task.key, &profile, prior, Duration::ZERO).await;
         // What the review came to is recorded before its sandbox goes, as a worker's is: a control plane that stops
         // between the two has the verdict and the spend, and reconcile destroys the sandbox it left.
-        let recorded = self.record_review(task, &shown, &round, &sub, run).await;
+        let recorded = self.record_review(task, &shown, &round, &sub, grade, run).await;
         // A sandbox that won't go doesn't undo the review either: reconcile destroys the orphan.
         if let Err(e) = target.compute.destroy(&sandbox.id).await {
             tracing::warn!(task = %task.key, error = %e, "couldn't destroy the reviewer's sandbox; reconcile will");
@@ -129,18 +129,19 @@ impl Factory {
         if let Err(e) = self.tracker.revoke_sub_agent(name).await {
             tracing::warn!(task = %task.key, error = %e, "couldn't revoke the reviewer's sub-agent; its token will expire");
         }
-        self.act_on_review(task, &shown, pr, &round, grade, run).await
+        self.act_on_review(task, pr, &round, run).await
     }
 
-    /// Records what a reviewer's run came to, as the reviewer: its spend, and for a verdict that it was reviewed. A
-    /// run the infrastructure lost, or a record that can't be written, gives the round back
-    /// ([`Factory::review_infra_failed`]) and is the error returned.
+    /// Records what a reviewer's run came to, as the reviewer: the grade it raised the PR to, its spend, and for a
+    /// verdict that it was reviewed. A run the infrastructure lost, or a record that can't be written, gives the round
+    /// back ([`Factory::review_infra_failed`]) and is the error returned.
     async fn record_review(
         &self,
         task: &Task,
         shown: &Task,
         round: &Round,
         sub: &Arc<dyn Tracker>,
+        grade: Option<PrGrade>,
         run: Result<Run>,
     ) -> Result<Finished> {
         let attempt = round.attempt;
@@ -153,6 +154,16 @@ impl Factory {
             Ok(Run::Breach(reason, spend)) => Finished::Breach(reason, spend),
             Err(e) => return Err(self.review_infra_failed(task, round, e, false).await),
         };
+        // The raise is recorded before the review is: once an attempt is marked reviewed nothing asks for its verdict
+        // again, and the gates would merge it at the grade it had (TRAIL-1746).
+        if let Finished::Report(RunReport { result: RunResult::Reviewed(verdict), .. }, spend) = &run
+            && let (Some(raise), Some(mut grade)) = (&verdict.raise_grade, grade)
+            && grade.raise(raise.grade, &raise.reason)
+            && let Err(e) = self.record_grade(shown, &grade).await
+        {
+            self.record_lost_spend(sub, &task.key, *spend).await;
+            return Err(self.review_infra_failed(task, round, e, false).await);
+        }
         // A request for changes is marked reviewed by `request_rework`, in the same write as the review it records, so
         // a review can't be counted as done without its rework being requested or the task parked.
         let (spend, reviewed, reviewed_head) = match &run {
@@ -191,24 +202,11 @@ impl Factory {
 
     /// Acts on a review that is recorded: the verdict's gates or rework, a round with no verdict given back, or a
     /// breach parked.
-    async fn act_on_review(
-        &self,
-        task: &Task,
-        shown: &Task,
-        pr: &PrRef,
-        round: &Round,
-        grade: Option<PrGrade>,
-        run: Finished,
-    ) -> Result<Outcome> {
+    async fn act_on_review(&self, task: &Task, pr: &PrRef, round: &Round, run: Finished) -> Result<Outcome> {
         let Round { attempt, before, retries, .. } = *round;
         match run {
             Finished::Report(RunReport { result: RunResult::Reviewed(verdict), .. }, _) => {
                 self.backoff.release(&task.key);
-                if let (Some(raise), Some(mut grade)) = (&verdict.raise_grade, grade)
-                    && grade.raise(raise.grade, &raise.reason)
-                {
-                    self.record_grade(shown, &grade).await?;
-                }
                 if verdict.kind == VerdictKind::RequestChanges {
                     let requested = ChangesRequested {
                         reviewer: verdict.reviewer.clone(),

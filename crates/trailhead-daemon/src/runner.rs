@@ -10,8 +10,8 @@ use tokio::sync::{Notify, mpsc};
 use trailhead_factory::messages::{self, Filed};
 use trailhead_factory::{
     AttachmentRole, Check, CheckResult, CodeHost, Credential, Error, EventSink, FollowUp, Harness, InstallHost, NewPr,
-    Picture, PlanContext, PlanFiles, PrRef, PrepareRequest, Result, Role, RunContext, RunEvent, RunOutcome, RunPatch,
-    RunReport, RunRequest, RunResult, ShotFiles, Shots, TaskKey, Tracker, Usage, Verdict, VerdictKind,
+    Picture, PlanContext, PlanFiles, PrRef, PrepareRequest, RaiseGrade, Result, Role, RunContext, RunEvent, RunOutcome,
+    RunPatch, RunReport, RunRequest, RunResult, ShotFiles, Shots, TaskKey, Tracker, Usage, Verdict, VerdictKind,
 };
 
 use crate::shots::{Shot, Taken};
@@ -491,6 +491,59 @@ impl Runner {
         }
     }
 
+    /// Records a reviewer's verdict in the tracker, with any raise of the grade, files its follow-ups and posts it on
+    /// the PR.
+    async fn record_verdict(
+        &self,
+        req: &RunRequest,
+        tracker: &dyn Tracker,
+        verdict: &Verdict,
+        follow_ups: &[FollowUp],
+    ) -> Result<()> {
+        let key = &req.task.key;
+        // The raise goes before the verdict that carries it: the tracker's record of a verdict has no raise, so a
+        // run lost between the two is reviewed again at the raised grade instead of forgetting it (TRAIL-1746).
+        if let Some(raise) = &verdict.raise_grade {
+            self.raise_grade(tracker, req, raise).await?;
+        }
+        // Recorded before the comment: if Trailhead refuses it, a retried review mustn't have already posted
+        // to GitHub.
+        tracker.record_verdict(key, verdict).await?;
+        // Only an approval files them: a rework may well fix what a request for changes mentions.
+        let filed = if verdict.kind == VerdictKind::Approve {
+            self.file_follow_ups(tracker, key, req.pr.as_ref(), follow_ups).await
+        } else {
+            Vec::new()
+        };
+        if let Some(pr) = &req.pr {
+            // The grade as the control plane will settle it, with the reviewer's raise.
+            let mut grade = req.grade.clone();
+            if let (Some(g), Some(raise)) = (&mut grade, &verdict.raise_grade) {
+                g.raise(raise.grade, &raise.reason);
+            }
+            let comment = messages::review_comment(verdict, grade.as_ref(), &filed);
+            // The verdict is recorded, so a host that won't take the comment doesn't undo the review.
+            if let Err(e) = self.with_retries(req, "commenting on the PR", || self.codehost.comment(pr, &comment)).await
+            {
+                tracing::warn!(task = %key, error = %e, "couldn't post the review on the PR; the tracker has it");
+            }
+        }
+        Ok(())
+    }
+
+    /// Raises the task to the grade its reviewer asks for, with a note saying why. A reviewer can't lower a grade, and
+    /// a task with none is a person's to grade.
+    async fn raise_grade(&self, tracker: &dyn Tracker, req: &RunRequest, raise: &RaiseGrade) -> Result<()> {
+        let key = &req.task.key;
+        let Some(mut grade) = req.grade.clone() else { return Ok(()) };
+        let Some(have) = tracker.show(key).await?.grade else { return Ok(()) };
+        if raise.grade > have && grade.raise(raise.grade, &raise.reason) {
+            tracker.raise_grade(key, grade.grade).await?;
+            tracker.note(key, &messages::grade_raised_note(grade.grade, have, &grade.reasons.join("; "))).await?;
+        }
+        Ok(())
+    }
+
     /// Files each follow-up as a task in the reviewed task's project, unqueued, pointing back at the task and PR. A
     /// title already open is reused. One that can't be filed is logged and skipped: the review stands without it.
     async fn file_follow_ups(
@@ -703,22 +756,7 @@ impl Runner {
                     model: Some(req.model.clone()),
                     raise_grade,
                 };
-                // Recorded first: if Trailhead refuses it, a retried review mustn't have already posted to GitHub.
-                tracker.record_verdict(key, &verdict).await?;
-                // Only an approval files them: a rework may well fix what a request for changes mentions.
-                let filed = if kind == VerdictKind::Approve {
-                    self.file_follow_ups(tracker, key, req.pr.as_ref(), &follow_ups).await
-                } else {
-                    Vec::new()
-                };
-                if let Some(pr) = &req.pr {
-                    // The grade as the control plane will settle it, with the reviewer's raise.
-                    let mut grade = req.grade.clone();
-                    if let (Some(g), Some(raise)) = (&mut grade, &verdict.raise_grade) {
-                        g.raise(raise.grade, &raise.reason);
-                    }
-                    self.codehost.comment(pr, &messages::review_comment(&verdict, grade.as_ref(), &filed)).await?;
-                }
+                self.record_verdict(req, tracker, &verdict, &follow_ups).await?;
                 Ok((RunResult::Reviewed(verdict), Vec::new()))
             }
             RunOutcome::NeedsInput { question } => {

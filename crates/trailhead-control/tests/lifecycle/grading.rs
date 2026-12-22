@@ -130,6 +130,53 @@ async fn a_reviewer_can_raise_the_grade() {
     );
 }
 
+/// The raise is on the task before the attempt is marked reviewed, so a control plane that stops or fails between the
+/// two can't merge at the old grade (TRAIL-1746).
+#[tokio::test(start_paused = true)]
+async fn a_raise_outlives_a_review_that_couldnt_be_recorded() {
+    let (r, queue) = queued_rig();
+    let key = r.tracker.add_subtask(&queue, "Document it", "");
+    r.tracker.set_grade(&key, 1);
+    r.harness.push(Role::Worker, Script::new(changes_to("docs/a.md")));
+    let raise = RaiseGrade { grade: gr(4), reason: "the docs change the token policy".into() };
+    let verdict = RunOutcome::Verdict {
+        kind: VerdictKind::Approve,
+        body: "Fine.".into(),
+        follow_ups: vec![],
+        raise_grade: Some(raise),
+    };
+    r.harness.push(Role::Reviewer, Script::new(verdict));
+    let reviewer = format!("factory/{}", trailhead_factory::review_name(&key, 1, 1));
+    r.tracker.fail_next(&reviewer, TrackerOp::Report, 1);
+    r.factory.tick().await.unwrap_err();
+
+    let task = r.tracker.task(&key);
+    assert_eq!(task.run.reviewed, None, "the review wasn't recorded");
+    assert_eq!(task.grade, Grade::new(4));
+
+    // The next reviewer raises nothing, and the grade stands.
+    tokio::time::advance(std::time::Duration::from_secs(3600)).await;
+    r.harness.push(Role::Reviewer, Script::new(approve()));
+    r.factory.reconcile().await.unwrap();
+    let task = r.tracker.task(&key);
+    assert_eq!(task.run.reviewed, task.run.attempt);
+    assert_eq!((task.grade, task.run.grade.map(|g| g.grade)), (Grade::new(4), Some(gr(4))));
+}
+
+/// The verdict is in the tracker, so a host that won't take the PR comment doesn't have the PR reviewed again.
+#[tokio::test(start_paused = true)]
+async fn a_review_comment_the_host_wont_take_keeps_the_verdict() {
+    let (r, queue) = queued_rig();
+    let key = r.tracker.add_subtask(&queue, "Document it", "");
+    r.tracker.set_grade(&key, 1);
+    r.harness.push(Role::Worker, Script::new(changes_to("docs/a.md")));
+    r.harness.push(Role::Reviewer, Script::new(approve()));
+    r.codehost.flaky_comment(1_000);
+    r.factory.tick().await.unwrap();
+    let task = r.tracker.task(&key);
+    assert_eq!(task.run.reviewed, task.run.attempt);
+}
+
 #[tokio::test]
 async fn a_reviewer_cant_lower_the_grade() {
     let (r, queue) = queued_rig();

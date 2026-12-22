@@ -11,8 +11,8 @@ use trailhead_core::{
 };
 use trailhead_factory::{
     CiState, CodeHost, Commit, EventSink, FactoryConfig, Feedback, FileChange, Grade as FactoryGrade, Harness,
-    HostConfig, PlanTurn, PrRef, ProposedTask, Result, Role, RunContext, RunEvent, RunOutcome, Status, TaskKey,
-    Tracker, Usage, VerdictKind,
+    HostConfig, PlanTurn, PrRef, ProposedTask, RaiseGrade, Result, Role, RunContext, RunEvent, RunOutcome, Status,
+    TaskKey, Tracker, Usage, VerdictKind,
 };
 use trailhead_testkit::{Connect, FakeCodeHost, FakeCompute, FakeProvider, LocalDaemon};
 
@@ -147,6 +147,9 @@ struct Mood {
     turns: u64,
 }
 
+/// How the verdict of a reviewer that raises the grade to 3 begins.
+const RAISED: &str = "Right, but riskier than its grade.";
+
 struct Agents {
     mood: Arc<Mutex<Mood>>,
 }
@@ -171,13 +174,23 @@ impl Agents {
             follow_ups: vec![],
             raise_grade: None,
         };
+        let raised = RunOutcome::Verdict {
+            kind: VerdictKind::Approve,
+            body: format!("{RAISED} ({n})"),
+            follow_ups: vec![],
+            raise_grade: Some(RaiseGrade {
+                grade: FactoryGrade::new(3).unwrap(),
+                reason: "riskier than it looks".into(),
+            }),
+        };
         match (role, roll) {
             (Role::Worker, None | Some(0..60)) => (changes, 2),
             (Role::Worker, Some(60..72)) => (RunOutcome::NeedsInput { question: format!("Which way? ({n})") }, 2),
             (Role::Worker, Some(72..88)) => (RunOutcome::Failed { reason: format!("it broke ({n})") }, 2),
             // More steps than the budget allows.
             (Role::Worker, Some(_)) => (changes, 60),
-            (_, None | Some(0..55)) => (verdict(VerdictKind::Approve, "Looks right."), 1),
+            (_, Some(47..55)) => (raised, 1),
+            (_, None | Some(0..47)) => (verdict(VerdictKind::Approve, "Looks right."), 1),
             (_, Some(55..85)) => (verdict(VerdictKind::RequestChanges, "Add a test."), 1),
             (_, Some(85..93)) => (RunOutcome::Failed { reason: format!("the review broke ({n})") }, 1),
             (_, Some(_)) => (verdict(VerdictKind::Approve, "Looks right."), 30),
@@ -441,7 +454,11 @@ impl World {
         if verdict != Some(trailhead_core::Verdict::Approve) {
             return Err(format!("the newest review of {} that isn't the factory's own says {verdict:?}", task.key.0));
         }
-        let grade = task.run.grade.as_ref().map(|g| g.grade).or(task.grade).map_or(0, |g| g.get());
+        let mut grade = task.run.grade.as_ref().map(|g| g.grade).or(task.grade).map_or(0, |g| g.get());
+        // A raise any reviewer recorded holds, whatever became of the run that made it.
+        if comments.iter().any(|c| c.kind == CommentKind::Review && c.body.starts_with(RAISED)) {
+            grade = grade.max(3);
+        }
         if grade >= 3 && !self.moves(&task.key).await.contains("-> approved by a person") {
             return Err(format!("{} is grade {grade} and no person approved it", task.key.0));
         }

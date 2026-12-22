@@ -232,26 +232,49 @@ fn env(name: &str) -> Option<u64> {
     std::env::var(name).ok().map(|v| v.parse().unwrap_or_else(|_| panic!("{name} must be a number, got {v}")))
 }
 
+/// The ways histories failed: how many seeds did, the first of them, and its report.
+type Kinds = BTreeMap<String, (usize, u64, String)>;
+
+/// Plays each seed's history. One shrunk history per kind of failure is enough to act on; the rest are counted.
+fn failures(seeds: impl Iterator<Item = u64>) -> Kinds {
+    let mut kinds = Kinds::new();
+    for seed in seeds {
+        let (grades, events) = events(seed);
+        let Err(failure) = play(&grades, &events) else { continue };
+        if let Some((count, ..)) = kinds.get_mut(&failure.kind) {
+            *count += 1;
+            continue;
+        }
+        let (events, failure) = shrink(&grades, events);
+        let report = format!("seed {seed}: {}", report(&grades, &events, &failure));
+        kinds.insert(failure.kind, (1, seed, report));
+    }
+    kinds
+}
+
 #[test]
 fn every_history_settles_with_someone_owing_the_next_move() {
     let seeds = match env("SIM_SEED") {
         Some(seed) => seed..seed + 1,
         None => 0..env("SIM_SEEDS").unwrap_or(300),
     };
-    // One shrunk history per kind of failure is enough to act on; the rest are counted.
-    let mut kinds: BTreeMap<String, (usize, String)> = BTreeMap::new();
-    for seed in seeds.clone() {
-        let (grades, events) = events(seed);
-        let Err(failure) = play(&grades, &events) else { continue };
-        if let Some((count, _)) = kinds.get_mut(&failure.kind) {
-            *count += 1;
-            continue;
+    // Each history has a runtime and a world of its own, so the seeds are shared out among a few threads.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4)) as u64;
+    let found: Vec<Kinds> = std::thread::scope(|scope| {
+        let share = |i| seeds.clone().filter(move |seed| seed % threads == i);
+        let running: Vec<_> = (0..threads).map(|i| scope.spawn(move || failures(share(i)))).collect();
+        running.into_iter().map(|t| t.join().expect("a thread of seeds")).collect()
+    });
+    let mut kinds = Kinds::new();
+    for (kind, (count, seed, report)) in found.into_iter().flatten() {
+        let all = kinds.entry(kind).or_insert_with(|| (0, seed, report.clone()));
+        all.0 += count;
+        if seed < all.1 {
+            (all.1, all.2) = (seed, report);
         }
-        let (events, failure) = shrink(&grades, events);
-        kinds.insert(failure.kind.clone(), (1, format!("seed {seed}: {}", report(&grades, &events, &failure))));
     }
     let reports: Vec<String> =
-        kinds.iter().map(|(kind, (count, report))| format!("{kind} ({count} seeds), first at {report}")).collect();
+        kinds.iter().map(|(kind, (count, _, report))| format!("{kind} ({count} seeds), first at {report}")).collect();
     assert!(kinds.is_empty(), "seeds {seeds:?} failed in {} ways.\n\n{}", kinds.len(), reports.join("\n\n----\n\n"));
 }
 
