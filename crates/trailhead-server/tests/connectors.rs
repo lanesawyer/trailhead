@@ -471,3 +471,55 @@ async fn a_run_hands_its_feeds_to_the_server_and_its_record_says_what_they_did()
     let r = rig.human("GET", "/v1/apps/cairn/records/items", None).await;
     assert_eq!(r.body[0]["data"]["title"], "A");
 }
+
+/// Two apps are fed; one refuses the set. The connector's API answers "not modified" from then on, which would leave
+/// that app without the feed once it is fixed, so the state that says so isn't kept (TRAIL-1760).
+#[tokio::test]
+async fn state_is_dropped_after_an_app_refused_a_set_and_when_another_is_fed() {
+    if std::process::Command::new("curl").arg("--version").output().is_err() {
+        return;
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let body = r#"[ -e "$TRAILHEAD_CONNECTOR_STATE" ] && exit 0
+curl -sf -X PUT -H "authorization: Bearer $TRAILHEAD_TOKEN" -H 'content-type: application/json' \
+  --data '{"records": [{"key": "a", "data": {"title": "A"}}]}' "$TRAILHEAD_URL/v1/connectors/hello/feeds/items"
+echo '{"etag": "1"}' > "$TRAILHEAD_CONNECTOR_STATE""#;
+    let rig = Rig::at(&url, Some(body)).await;
+    let app = rig.app.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    rig.apps().await;
+    rig.ready().await;
+    let handed = |run: &Value| run["feeds"]["items"]["records"] == 1;
+    assert!(handed(&rig.run_now().await));
+    assert!(handed(&rig.run_now().await), "`notes` refused the last set");
+
+    let declare = async |app: &str| {
+        let fields = r#"{"collections": {"items": {"from": "hello.items", "fields": {"title": "string"}}}}"#;
+        rig.store.register_app(&rig.ctx, app, serde_json::from_str(fields).unwrap()).await.unwrap();
+    };
+    declare("notes").await;
+    assert!(handed(&rig.run_now().await), "and now takes it");
+    assert_eq!(rig.human("GET", "/v1/apps/notes/records/items", None).await.body[0]["data"]["title"], "A");
+    assert!(!handed(&rig.run_now().await), "every app has it: the state is kept");
+
+    declare("third").await;
+    assert!(handed(&rig.run_now().await), "a new collection is filled at once");
+    assert!(!handed(&rig.run_now().await));
+}
+
+#[tokio::test]
+async fn connectors_are_registered_from_the_build_while_a_newer_commit_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = trailhead_builder::Layout::new(dir.path());
+    let kept = layout.manifests("a").join("connectors/hello");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("connector.toml"), HELLO).unwrap();
+    let at = jiff::Timestamp::UNIX_EPOCH;
+    let current = Some(trailhead_builder::Built { rev: "a".into(), at });
+    let state = trailhead_builder::State { current, building: Some("b".into()), ..Default::default() };
+    layout.save(&state).unwrap();
+    let builds = trailhead_builder::Builds::new(layout, trailhead_builder::System::new());
+    let connectors = Connectors::new(None);
+    assert_eq!(trailhead_server::connectors::register_built(&connectors, &builds).await, Some(1));
+}

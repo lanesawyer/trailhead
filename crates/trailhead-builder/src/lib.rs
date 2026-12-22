@@ -215,7 +215,7 @@ impl<T: Tools> Builder<T> {
         self.install(&binary, &connectors, rev).map_err(|e| format!("keeping the build: {e}"))
     }
 
-    /// Copies the binary and the connectors' programs into `builds/<rev>`, beside it first, so the launcher and the
+    /// Copies the binary and the connectors' programs and manifests into `builds/<rev>`, beside it first, so the launcher and the
     /// server never find half of one.
     fn install(&self, binary: &Path, connectors: &[(String, String)], rev: &str) -> std::io::Result<()> {
         let builds = self.layout.builds();
@@ -232,6 +232,9 @@ impl<T: Tools> Builder<T> {
             std::fs::copy(&program, beside.join(CONNECTORS).join(id)).map_err(|e| {
                 std::io::Error::new(e.kind(), format!("connector {id}'s program {}: {e}", program.display()))
             })?;
+        }
+        if self.connectors {
+            copy_manifests(&self.layout.src(), &beside.join("manifests"))?;
         }
         let dir = builds.join(rev);
         let _ = std::fs::remove_dir_all(&dir);
@@ -384,6 +387,13 @@ impl Builds {
         built.then(|| f(&self.layout.src()))
     }
 
+    /// The connectors' manifests of the newest build, laid out as in its checkout: they are there while the clone holds
+    /// a commit not built, or that failed to build. `None` when nothing is built, or that build kept none.
+    pub fn manifests(&self) -> Option<PathBuf> {
+        let rev = self.layout.load().current?.rev;
+        Some(self.layout.manifests(&rev)).filter(|p| p.is_dir())
+    }
+
     /// The program of connector `id` in the newest build, when that build has one.
     pub fn connector_program(&self, id: &str) -> Option<PathBuf> {
         let rev = self.layout.load().current?.rev;
@@ -456,6 +466,26 @@ pub fn start(config_dir: &Path, data_dir: &Path) -> Result<Option<Running>, Stri
     let repo = config.checked_repo_dir(home.as_deref())?.expect("a config that was read names a repo");
     tracing::info!(target: "shell", repo = %repo.display(), "the shell's builder is on");
     Ok(Some(Builder::new(System::new(), config, repo, Layout::new(data_dir)).with_connectors().spawn()))
+}
+
+/// Copies each `connectors/<id>/connector.toml` in the checkout at `src` to the same place in `to`, which it makes even
+/// when there are none.
+fn copy_manifests(src: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    let entries = match std::fs::read_dir(src.join(CONNECTORS)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let manifest = entry.path().join("connector.toml");
+        if manifest.is_file() {
+            let dir = to.join(CONNECTORS).join(entry.file_name());
+            std::fs::create_dir_all(&dir)?;
+            std::fs::copy(manifest, dir.join("connector.toml"))?;
+        }
+    }
+    Ok(())
 }
 
 /// The connector crates in the checkout at `src`, as (id, package): each `connectors/<id>/` holding a

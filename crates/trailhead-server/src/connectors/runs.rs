@@ -2,7 +2,7 @@
 //! feeds, stopped at its time limit or when the server stops; the scheduler that starts them every `every`; and what
 //! the server keeps of each, with the notification when they keep failing.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use trailhead_core::connector::{ConnectorRun, FAILING, Manifest, agent_name, env
 use trailhead_core::{Ctx, Error, NewNotification, Principal, Result, SOURCE_SERVER, Store, TokenOptions};
 use uuid::Uuid;
 
-use super::{Connectors, Running, Runs, Stored, load, lock, next_run, runs_name, stored_name};
+use super::{Connectors, Running, Runs, Stored, fills, load, lock, next_run, runs_name, stored_name};
 use crate::AppState;
 
 /// The failures in a row that raise the notification.
@@ -95,16 +95,19 @@ pub(crate) async fn start_run(state: &Arc<AppState>, ctx: &Ctx, id: &str) -> Res
     }
     let connectors = &state.connectors;
     let ready = connectors.ready(&state.store, ctx, id).await?;
+    let fills = fills(&state.store, ctx, id).await?;
+    let filled = load::<Runs>(&state.store, ctx, &runs_name(id)).await?.filled;
+    let stale = fills != filled;
     {
         let mut running = lock(&connectors.running);
         if running.contains_key(id) {
             return Err(Error::AlreadyExists(format!("a run of connector {id}: it is running now")));
         }
-        running.insert(id.to_string(), Running { started_at: Timestamp::now(), feeds: BTreeMap::new() });
+        running.insert(id.to_string(), Running { started_at: Timestamp::now(), feeds: BTreeMap::new(), fills });
     }
     let (state, ctx, id) = (state.clone(), ctx.next_batch(), id.to_string());
     tokio::spawn(async move {
-        let outcome = run_once(&state, &ctx, &id, ready).await;
+        let outcome = run_once(&state, &ctx, &id, ready, stale).await;
         if let Err(e) = finish(&state, &ctx, &id, outcome).await {
             tracing::warn!(target: "connectors", id, error = %e, "couldn't record the connector's run");
         }
@@ -119,7 +122,8 @@ enum Ended {
     Stopped,
 }
 
-async fn run_once(state: &AppState, ctx: &Ctx, id: &str, ready: Ready) -> std::result::Result<(), String> {
+/// Runs the connector's program to its end. With `stale`, its saved state is dropped first ([`Runs::filled`]).
+async fn run_once(state: &AppState, ctx: &Ctx, id: &str, ready: Ready, stale: bool) -> std::result::Result<(), String> {
     let connectors = &state.connectors;
     let config = connectors.config.get().ok_or("this server runs no connectors")?;
     let timeout = ready.manifest.timeout;
@@ -130,6 +134,12 @@ async fn run_once(state: &AppState, ctx: &Ctx, id: &str, ready: Ready) -> std::r
     let state_file = config.state_file(id);
     if let Some(dir) = state_file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    }
+    if stale
+        && let Err(e) = std::fs::remove_file(&state_file)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(format!("dropping the old state {}: {e}", state_file.display()));
     }
     let mut cmd = tokio::process::Command::new(&ready.program);
     cmd.env_clear()
@@ -215,7 +225,13 @@ fn kill_group(pid: Option<u32>) {
 /// for it, or resolves it after a success.
 async fn finish(state: &AppState, ctx: &Ctx, id: &str, outcome: std::result::Result<(), String>) -> Result<()> {
     let running = lock(&state.connectors.running).remove(id);
-    let (started_at, feeds) = running.map_or((Timestamp::now(), BTreeMap::new()), |r| (r.started_at, r.feeds));
+    let running = running.unwrap_or_else(|| Running {
+        started_at: Timestamp::now(),
+        feeds: BTreeMap::new(),
+        fills: BTreeSet::new(),
+    });
+    let Running { started_at, feeds, fills } = running;
+    let refused = feeds.values().any(|f| !f.errors.is_empty());
     let took = Timestamp::now().duration_since(started_at);
     let run = ConnectorRun {
         started_at,
@@ -230,6 +246,11 @@ async fn finish(state: &AppState, ctx: &Ctx, id: &str, outcome: std::result::Res
     }
     let store = &state.store;
     let mut runs: Runs = load(store, ctx, &runs_name(id)).await?;
+    if refused {
+        runs.filled = BTreeSet::new();
+    } else if run.ok {
+        runs.filled = fills;
+    }
     let subject = agent_name(id);
     match &run.error {
         None => {

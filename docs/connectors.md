@@ -69,7 +69,8 @@ async fn sync(cx: Cx) -> Result<(), Error> {
   5xx or a dropped connection, `Request::if_none_match` and `Response::not_modified` for an ETag, `Http::pages` for
   `Link: rel="next"` paging.
 - `cx.state()` is a small saved map (a cursor, an ETag), saved only when the run succeeds. Don't hold it across an
-  `.await`.
+  `.await`. The server starts a run with an empty one when an app refused a set last time, or the app collections the
+  connector fills have changed, so that a `304` can't leave an app without the feed.
 - `cx.hand_over(feed, records)` checks the set against the feed's fields, then sends it to the server. Hand over the
   whole current set each time: what the set lacks is removed from the apps. A run that hands nothing over leaves the
   apps as they are, which is how a `304 Not Modified` is answered.

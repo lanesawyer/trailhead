@@ -486,6 +486,9 @@ async fn connectors_are_built_with_the_shell_and_kept_with_its_build() {
     rig.step_at("b").await;
     let program = builds.connector_program("github").unwrap();
     assert_eq!(std::fs::read_to_string(program).unwrap(), "github-connector a", "a failed build's never runs");
+    let manifest = builds.manifests().unwrap().join("connectors/github/connector.toml");
+    assert_eq!(manifest, rig.layout.manifests("a").join("connectors/github/connector.toml"));
+    assert!(manifest.is_file(), "nor is its manifest read, but the built one is there");
     rig.step_at("c").await;
     assert_eq!(std::fs::read_to_string(builds.connector_program("jira").unwrap()).unwrap(), "jira-connector c");
 }

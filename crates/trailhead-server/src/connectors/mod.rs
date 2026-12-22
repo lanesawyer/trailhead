@@ -1,10 +1,10 @@
 //! Connectors (`docs/app-platform.md`, "Connectors"): the server's registry of them, read from each
-//! `connectors/<id>/connector.toml` of the checkout its builder last built; whether each is on and its settings, kept
+//! `connectors/<id>/connector.toml` of its builder's newest build; whether each is on and its settings, kept
 //! in the settings table; its secrets, in the credential store; and its runs ([`runs`]).
 
 mod runs;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
@@ -75,6 +75,8 @@ struct Known {
 struct Running {
     started_at: Timestamp,
     feeds: BTreeMap<String, FeedRun>,
+    /// The app collections its feeds fill, as they were when it started ([`fills`]).
+    fills: BTreeSet<String>,
 }
 
 /// The connectors this server knows and runs.
@@ -113,6 +115,11 @@ struct Runs {
     /// Whether the failures have raised their notification.
     #[serde(default)]
     notified: bool,
+    /// The app collections that hold what the saved state says was handed over ([`fills`]). The next run starts with
+    /// no state when they aren't the ones it fills: an API that answers "not modified" to a saved ETag would leave an
+    /// app that never took the feed without it (TRAIL-1760).
+    #[serde(default)]
+    filled: BTreeSet<String>,
 }
 
 fn stored_name(id: &str) -> String {
@@ -415,10 +422,28 @@ async fn fed_collections(store: &Store, ctx: &Ctx) -> Result<BTreeMap<String, Ve
     Ok(fed)
 }
 
-/// Reads the connectors of the checkout the builder last built into `connectors`, with each one's program from that
-/// build, and logs what it read. `None` while the builder holds no built commit; what was read before stays.
+/// The app collections connector `id`'s feeds fill, each as `<feed> <app>.<collection>`.
+async fn fills(store: &Store, ctx: &Ctx, id: &str) -> Result<BTreeSet<String>> {
+    let mut out = BTreeSet::new();
+    for (from, collections) in fed_collections(store, ctx).await? {
+        if let Some((connector, feed)) = from.split_once('.')
+            && connector == id
+        {
+            out.extend(collections.iter().map(|c| format!("{feed} {c}")));
+        }
+    }
+    Ok(out)
+}
+
+/// Reads the connectors of the newest build into `connectors`, with each one's program from that build, and logs what
+/// it read. The manifests are the build's own copies, so a server started while the newest commit is being built, or
+/// doesn't build, still runs what the build before it had (TRAIL-1761); a build made before builds kept them is read
+/// from the builder's checkout. `None` when there is no build to read; what was read before stays.
 pub async fn register_built(connectors: &Connectors, builds: &trailhead_builder::Builds) -> Option<usize> {
-    let read = builds.with_built_checkout(read).await?;
+    let read = match builds.manifests() {
+        Some(dir) => read(&dir),
+        None => builds.with_built_checkout(read).await?,
+    };
     for (id, manifest) in &read {
         match manifest {
             Ok(_) => tracing::info!(target: "connectors", id, "read the connector's manifest"),

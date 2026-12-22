@@ -20,6 +20,7 @@ pub const CONNECTORS: &str = "connectors";
 /// - `target/`: cargo's target directory for it.
 /// - `builds/<rev>/trailhead-shell`: the current build and the one before it.
 /// - `builds/<rev>/connectors/<id>`: each connector's program from that build, when the builder builds connectors.
+/// - `builds/<rev>/manifests/connectors/<id>/connector.toml`: every connector's manifest as that build has it.
 /// - `state.json`: [`State`], written only by the builder.
 /// - `bad`: builds the launcher fell back from, one commit a line, written only by the launcher.
 /// - `build.log`: cargo's output for the last build.
@@ -53,6 +54,11 @@ impl Layout {
     /// The program of connector `id` built from `rev`.
     pub fn connector(&self, rev: &str, id: &str) -> PathBuf {
         self.builds().join(rev).join(CONNECTORS).join(id)
+    }
+
+    /// The connectors' manifests of the build `rev`, laid out as in its checkout: `connectors/<id>/connector.toml`.
+    pub fn manifests(&self, rev: &str) -> PathBuf {
+        self.builds().join(rev).join("manifests")
     }
 
     pub fn state_file(&self) -> PathBuf {
