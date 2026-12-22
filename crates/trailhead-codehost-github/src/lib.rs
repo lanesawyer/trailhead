@@ -685,7 +685,8 @@ impl CodeHost for GitHub {
             return Ok(true);
         }
         // What the PR has that its base lacks: its own commits. A merge of the base brings in base commits, which
-        // aren't among them, so a commit since `reviewed` that is one of them must be a merge of the base itself.
+        // aren't among them, so a commit since `reviewed` that is one of them must be a merge of the base itself, and
+        // one GitHub made: a merge made by hand can hold anything (TRAIL-474).
         let own = self.call_cached(self.request(Method::GET, &format!("{r}/compare/{base}...{head}"))).await?;
         // A reviewed sha the host no longer has (a force push, then GC) 404s: it can't be vouched for.
         let since = match self.call_cached(self.request(Method::GET, &format!("{r}/compare/{reviewed}...{head}"))).await
@@ -702,7 +703,9 @@ impl CodeHost for GitHub {
         let own_shas: Vec<&str> = own.iter().filter_map(|c| c["sha"].as_str()).collect();
         Ok(since.iter().filter(|c| c["sha"].as_str().is_some_and(|s| own_shas.contains(&s))).all(|c| {
             let parents = c["parents"].as_array().map(Vec::as_slice).unwrap_or_default();
-            parents.len() == 2 && parents[1]["sha"].as_str().is_some_and(|second| !own_shas.contains(&second))
+            made_by_github(c)
+                && parents.len() == 2
+                && parents[1]["sha"].as_str().is_some_and(|second| !own_shas.contains(&second))
         }))
     }
 
@@ -826,6 +829,13 @@ impl GitHub {
         }
         Ok(out)
     }
+}
+
+/// Whether GitHub itself made the commit, as it does for `update-branch`. Its signature says so, which a commit pushed
+/// with GitHub's name on it doesn't have.
+fn made_by_github(commit: &Value) -> bool {
+    commit["committer"]["login"].as_str() == Some("web-flow")
+        && commit["commit"]["verification"]["verified"].as_bool() == Some(true)
 }
 
 /// The commits of a compare response, unless the host cut the list short (it lists at most 250).

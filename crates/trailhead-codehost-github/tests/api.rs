@@ -380,8 +380,17 @@ async fn compare(
         return (StatusCode::NOT_FOUND, Json(json!({ "message": "Not Found" }))).into_response();
     }
     let (from, to) = (g.history(&tip), g.history(head));
-    let commits: Vec<Value> =
-        to.difference(&from).map(|sha| json!({ "sha": sha, "parents": parents(&g.commits[sha]) })).collect();
+    let listed = |sha: &String| {
+        let commit = &g.commits[sha];
+        let host = commit["host_made"].as_bool() == Some(true);
+        json!({
+            "sha": sha,
+            "parents": parents(commit),
+            "committer": { "login": if host { "web-flow" } else { "lanesawyer" } },
+            "commit": { "verification": { "verified": host } },
+        })
+    };
+    let commits: Vec<Value> = to.difference(&from).map(listed).collect();
     let status = match (to.contains(&tip), from.contains(head)) {
         (true, true) => "identical",
         (true, false) => "ahead",
@@ -429,7 +438,7 @@ async fn update_branch(
     let old = g.refs[&branch].clone();
     let tree = g.commits[&old]["tree"].clone();
     let sha = g.id("commit");
-    g.commits.insert(sha.clone(), json!({ "sha": sha, "tree": tree, "parents": [old, main] }));
+    g.commits.insert(sha.clone(), json!({ "sha": sha, "tree": tree, "parents": [old, main], "host_made": true }));
     g.refs.insert(branch, sha);
     (StatusCode::ACCEPTED, Json(json!({ "message": "Updating pull request branch." }))).into_response()
 }
@@ -969,6 +978,29 @@ async fn a_verdict_carries_over_merges_of_the_base_but_not_other_commits() {
     let tip = head(&git, "factory/trail-1");
     let more = Commit { message: "more".into(), changes: vec![change("c.txt", Some(b"c"))], merges: vec![] };
     gh.publish(&repo(), &tip, "factory/trail-1", &[more]).await.unwrap();
+    assert!(!gh.carries_verdict(&pr, &reviewed).await.unwrap());
+}
+
+/// It has the shape of the host's own update, but whoever pushed it may have changed anything in it (TRAIL-474).
+#[tokio::test]
+async fn a_verdict_does_not_carry_over_a_merge_of_the_base_made_by_hand() {
+    let (git, url) = serve().await;
+    let gh = GitHub::gateway(&url);
+    let started = head(&git, "main");
+    let work = Commit { message: "x".into(), changes: vec![change("a.txt", Some(b"a"))], merges: vec![] };
+    gh.publish(&repo(), &started, "factory/trail-1", &[work]).await.unwrap();
+    let new = NewPr { branch: "factory/trail-1".into(), base: "main".into(), title: "t".into(), body: "b".into() };
+    let pr = gh.open_pr(&repo(), new).await.unwrap();
+    let reviewed = head(&git, "factory/trail-1");
+    let landed = Commit { message: "meanwhile".into(), changes: vec![change("b.txt", Some(b"b"))], merges: vec![] };
+    gh.publish(&repo(), &started, "main", &[landed]).await.unwrap();
+
+    let merge = Commit {
+        message: "Merge main".into(),
+        changes: vec![change("sneaky.txt", Some(b"s"))],
+        merges: vec![head(&git, "main")],
+    };
+    gh.publish(&repo(), &reviewed, "factory/trail-1", &[merge]).await.unwrap();
     assert!(!gh.carries_verdict(&pr, &reviewed).await.unwrap());
 }
 

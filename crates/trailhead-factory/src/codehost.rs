@@ -184,14 +184,14 @@ pub trait CodeHost: Send + Sync {
     /// the update, say) is an error, not `Conflict`, which costs a rework.
     async fn update_branch(&self, pr: &PrRef) -> Result<BranchUpdate>;
     /// Whether a reviewer's verdict on `reviewed`, a head the PR had earlier, still counts on its current head: the
-    /// only commits since are merges of the base branch, each a merge commit whose second parent is on the base
-    /// branch, which is what `update_branch` makes. Also true when `reviewed` is the head. False, not an error, when
+    /// only commits since are merges of the base branch the host itself made, each a merge commit whose second parent
+    /// is on the base branch, which is what `update_branch` makes. Also true when `reviewed` is the head. False, not an error, when
     /// the host can't tell.
     ///
-    /// This is a check of the commits' shape, not of their content: a merge whose second parent is on the base passes
-    /// even if it changes the tree beyond a clean merge, so a conflict-resolving rework (which merges the base too)
-    /// or a person's hand-edited merge of the base looks like an update. The caller rules out reworks by only
-    /// carrying a verdict given on the current attempt; hand-made merges stay a known gap.
+    /// This is a check of who made the commits and their shape, not of their content. A merge pushed by anyone, a
+    /// conflict-resolving rework's or a person's, is not the host's and needs a new verdict; one a person makes in the
+    /// host's own conflict editor is, and stays a known gap. The caller also only carries a verdict given on the
+    /// current attempt.
     async fn carries_verdict(&self, pr: &PrRef, reviewed: &str) -> Result<bool>;
     /// The open PRs whose base is `base`, oldest first, each with whether the host's auto-merge is on for it.
     async fn open_prs(&self, _repo: &Repo, _base: &str) -> Result<Vec<OpenPr>> {
