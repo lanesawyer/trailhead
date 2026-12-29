@@ -105,7 +105,7 @@ async fn run(cli: Cli, matches: &clap::ArgMatches) -> Result<()> {
         Cmd::Show { task } => tasks::show(&cx, &task).await,
         Cmd::Add(a) => tasks::add(&cx, a).await,
         Cmd::Edit(a) => tasks::edit(&cx, a).await,
-        Cmd::Claim { task, ttl } => claims::claim(&cx, &task, ttl).await,
+        Cmd::Claim { task, ttl, stacked } => claims::claim(&cx, &task, ttl, stacked).await,
         Cmd::Mine => claims::mine(&cx).await,
         Cmd::Renew { task, ttl } => claims::renew(&cx, &task, ttl).await,
         Cmd::Release { task } => claims::release(&cx, &task).await,

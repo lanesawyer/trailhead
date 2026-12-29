@@ -30,7 +30,7 @@ pub use attachments::NewAttachment;
 pub use claims::NamedClaim;
 pub use comments::NewComment;
 pub use deps::BlockersOf;
-pub use error::{Error, Result};
+pub use error::{Blocker, Error, Result};
 pub use events::{EventFilter, UNDO_WINDOW};
 pub use idempotency::{StoredResponse, idempotency_fingerprint};
 pub use notifications::{NewNotification, NotificationFilter};

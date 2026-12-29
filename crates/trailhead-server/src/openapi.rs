@@ -100,7 +100,7 @@ pub struct ErrorDetail {
     #[schema(schema_with = error_code)]
     pub code: String,
     pub message: String,
-    /// `blocked_by`: keys of the unfinished blockers.
+    /// `blocked_by`: keys of the unfinished blockers; for a stacked claim, of those not `in_review` or `approved`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<Vec<String>>,
     /// `version_conflict`: the task's current version.

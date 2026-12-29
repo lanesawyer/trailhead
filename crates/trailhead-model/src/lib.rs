@@ -84,6 +84,12 @@ impl Status {
         matches!(self, Status::Done | Status::Cancelled)
     }
 
+    /// Whether a task this one blocks can be claimed stacked on it: its work is written and up for review or cleared,
+    /// so there is something to build on.
+    pub fn can_stack_on(self) -> bool {
+        matches!(self, Status::InReview | Status::Approved)
+    }
+
     pub fn can_transition_to(self, to: Status) -> bool {
         use Status::*;
         if self == to {
@@ -870,6 +876,22 @@ pub struct CreatedToken {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_work_up_for_review_or_approved_can_be_stacked_on() {
+        use Status::*;
+        for (status, stackable) in [
+            (Open, false),
+            (InProgress, false),
+            (NeedsInput, false),
+            (InReview, true),
+            (Approved, true),
+            (Done, false),
+            (Cancelled, false),
+        ] {
+            assert_eq!(status.can_stack_on(), stackable, "{status}");
+        }
+    }
 
     #[test]
     fn a_tasks_plan_is_read_from_its_metadata() {

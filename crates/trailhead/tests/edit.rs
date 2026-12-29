@@ -102,3 +102,21 @@ fn ls_title_finds_only_the_exact_title_ignoring_case_and_padding() {
     assert!(found.contains("QA-1") && found.contains("Fix the login"), "{found}");
     assert!(!found.contains("QA-2") && !found.contains("QA-3"), "{found}");
 }
+
+#[test]
+fn a_task_blocked_by_work_in_review_is_claimed_stacked() {
+    let th = Instance::new();
+    th.stdout(&["project", "add", "QA", "Queue"]);
+    th.stdout(&["add", "lower layer", "-p", "QA"]);
+    th.stdout(&["add", "upper layer", "-p", "QA"]);
+    th.stdout(&["block", "QA-1", "QA-2"]);
+    th.stdout(&["review", "QA-1"]);
+
+    let refused = th.run(&["claim", "QA-2"]);
+    let said = String::from_utf8_lossy(&refused.stderr).to_string();
+    assert!(!refused.status.success());
+    assert!(said.contains("blocked by QA-1 (in_review)") && said.contains("`--stacked`"), "{said}");
+
+    assert!(th.stdout(&["claim", "QA-2", "--stacked"]).contains("in_progress"));
+    assert!(th.stdout(&["show", "QA-2"]).contains("blocked by QA-1"));
+}

@@ -3,7 +3,7 @@ mod common;
 use common::Env;
 use trailhead_core::{
     CommentKind, Ctx, Error, EventFilter, GradeFilter, NewComment, NewProject, NewTask, Principal, ProjectPatch,
-    TaskFilter, TaskKey, TaskPatch, TokenOptions, TokenPatch,
+    Status, TaskFilter, TaskKey, TaskPatch, TokenOptions, TokenPatch,
 };
 
 struct Scoped {
@@ -123,11 +123,22 @@ async fn out_of_scope_blockers_are_redacted() {
     let listed = env.store.blockers_of(&env.human, &[auth.id]).await.unwrap();
     assert_eq!(listed.visible.get(&auth.id).map(Vec::len), Some(1));
     assert!(listed.hidden.is_empty());
-    match env.store.claim(&bot, &auth.key, None).await {
-        Err(Error::BlockedBy(keys)) => assert_eq!(keys, vec![TaskKey::from("(out of scope)")]),
-        other => panic!("{other:?}"),
-    }
+    let refused = env.store.claim(&bot, &auth.key, None).await.unwrap_err();
+    assert_eq!(refused.to_string(), "blocked by (out of scope)");
     assert_eq!(env.store.task_detail(&env.human, &auth.key).await.unwrap().blocked_by, vec![web]);
+}
+
+#[tokio::test]
+async fn an_out_of_scope_blocker_in_review_is_stacked_on_without_being_described() {
+    let Scoped { env, bot, web } = setup().await;
+    let auth = env.task("auth thing").await;
+    env.store.add_dependency(&env.human, &web, &auth.key).await.unwrap();
+    let in_review = TaskPatch { status: Some(Status::InReview), ..Default::default() };
+    env.store.update_task(&env.human, &web, in_review, None).await.unwrap();
+
+    let refused = env.store.claim(&bot, &auth.key, None).await.unwrap_err();
+    assert_eq!(refused.to_string(), "blocked by (out of scope)");
+    env.store.claim_stacked(&bot, &auth.key, None).await.unwrap();
 }
 
 #[tokio::test]

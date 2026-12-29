@@ -88,6 +88,10 @@ pub(crate) enum Cmd {
         /// Lease length in seconds.
         #[arg(long)]
         ttl: Option<i64>,
+        /// Claim a blocked task to build on work still in review, as with the next PR of a stack. Every unfinished
+        /// blocker must be in_review or approved. Not for a blocker that is a decision someone has yet to make.
+        #[arg(long)]
+        stacked: bool,
     },
     /// Claims you hold and when they expire.
     Mine,

@@ -1018,6 +1018,12 @@ impl Client {
         self.send(self.request(routes::CLAIM, Some(key.as_str())).json(&serde_json::json!({ "ttl": ttl }))).await
     }
 
+    /// [`Client::claim`], going past unfinished blockers that are all in review or approved.
+    pub async fn claim_stacked(&self, key: &TaskKey, ttl: Option<i64>) -> Result<ClaimResult> {
+        let body = serde_json::json!({ "ttl": ttl, "stacked": true });
+        self.send(self.request(routes::CLAIM, Some(key.as_str())).json(&body)).await
+    }
+
     /// `POST /v1/tasks/{task}/renew`.
     pub async fn renew(&self, key: &TaskKey, ttl: Option<i64>) -> Result<Claim> {
         self.send(self.request(routes::RENEW, Some(key.as_str())).json(&serde_json::json!({ "ttl": ttl }))).await
