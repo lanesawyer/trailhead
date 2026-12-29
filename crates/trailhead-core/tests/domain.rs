@@ -118,6 +118,17 @@ async fn a_stacked_claim_goes_past_blockers_in_review_or_approved() {
 }
 
 #[tokio::test]
+async fn a_plain_claim_goes_ahead_once_every_blocker_is_finished() {
+    let env = Env::new().await;
+    let agent = env.agent("a").await;
+    for lower_is in [Status::Done, Status::Cancelled] {
+        let (_, upper) = stack(&env, lower_is).await;
+        let claimed = env.store.claim(&agent, &upper, None).await.unwrap();
+        assert_eq!((claimed.task.status, claimed.claim.holder_id), (Status::InProgress, agent.actor_id()));
+    }
+}
+
+#[tokio::test]
 async fn a_stacked_claim_is_refused_by_the_blockers_not_up_for_review() {
     let env = Env::new().await;
     let agent = env.agent("a").await;
