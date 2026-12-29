@@ -122,6 +122,7 @@ impl Default for GradesConfig {
                         "fnox.toml",
                         "mise.toml",
                         "AGENTS.md",
+                        ".agents/**",
                         ".claude/**",
                         ".mcp.json",
                         "skills/**",
