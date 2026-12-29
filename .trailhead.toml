@@ -53,7 +53,7 @@ install = ["crates.io", "index.crates.io", "static.crates.io", "static.rust-lang
 2 = ["crates/*/src/**", "crates/*/build.rs", "crates/*/benches/**", "crates/*/examples/**", "cliff.toml", "rustfmt.toml", "clients/**"]
 # clients/*/src/** stays at grade 3 so every change to what the UI does gets a person's look (Lane, 2026-11-03).
 3 = ["**/Cargo.toml", "**/migrations/**", "clients/*/src/**"]
-4 = [".github/**", "fnox.toml", "mise.toml", "AGENTS.md", ".claude/**", ".mcp.json", "skills/**", ".trailhead.toml", "LICENSE", "**/Cargo.lock", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock", "**/uv.lock", "**/poetry.lock", "**/go.sum", "**/Gemfile.lock"]
+4 = [".github/**", "fnox.toml", "mise.toml", "AGENTS.md", ".agents/**", ".claude/**", ".mcp.json", "skills/**", ".trailhead.toml", "LICENSE", "**/Cargo.lock", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock", "**/uv.lock", "**/poetry.lock", "**/go.sum", "**/Gemfile.lock"]
 max_lines = 600          # bigger diffs are at least grade 3
 
 [factory.gates]
