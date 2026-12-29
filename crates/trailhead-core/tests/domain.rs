@@ -106,7 +106,7 @@ async fn a_stacked_claim_goes_past_blockers_in_review_or_approved() {
     let agent = env.agent("a").await;
     for lower_is in [Status::InReview, Status::Approved] {
         let (lower, upper) = stack(&env, lower_is).await;
-        assert_eq!(blocked_by(env.store.claim(&agent, &upper, None).await), [lower.clone()]);
+        assert_eq!(blocked_by(env.store.claim(&agent, &upper, None).await), std::slice::from_ref(&lower));
         let untouched = env.store.task_detail(&env.human, &upper).await.unwrap();
         assert_eq!((untouched.task.status, untouched.claim.is_none()), (Status::Open, true));
         assert!(!env.ready_keys().await.contains(&upper), "stacking doesn't put it in the ready queue");
@@ -156,7 +156,7 @@ async fn reworks_and_stacked_claims() {
     env.store.add_comment(&env.human, &lower, changes()).await.unwrap();
     env.store.update_task(&env.human, &upper, status(Status::InReview), None).await.unwrap();
     env.store.add_comment(&env.human, &upper, changes()).await.unwrap();
-    assert_eq!(blocked_by(env.store.claim(&agent, &upper, None).await), [lower.clone()]);
+    assert_eq!(blocked_by(env.store.claim(&agent, &upper, None).await), std::slice::from_ref(&lower));
     env.store.claim_stacked(&agent, &upper, None).await.unwrap();
     env.store.release(&agent, &upper).await.unwrap();
 
