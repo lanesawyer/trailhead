@@ -2,6 +2,29 @@ use trailhead_model::{ParseError, Status, TaskKey};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// A task in the way of a claim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocker {
+    pub key: TaskKey,
+    /// `None` for a task outside the caller's scope, whose status they can't see.
+    pub status: Option<Status>,
+}
+
+fn blocked_by(blockers: &[Blocker]) -> String {
+    let named: Vec<_> = blockers
+        .iter()
+        .map(|b| match b.status {
+            Some(status) => format!("{} ({status})", b.key),
+            None => b.key.to_string(),
+        })
+        .collect();
+    let mut said = format!("blocked by {}", named.join(", "));
+    if !blockers.is_empty() && blockers.iter().all(|b| b.status.is_some_and(Status::can_stack_on)) {
+        said.push_str("; to build on work still in review, claim it stacked (`--stacked`, or `stacked: true`)");
+    }
+    said
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0} not found")]
@@ -14,8 +37,8 @@ pub enum Error {
     ClaimLost(String),
     #[error("version conflict: expected {expected}, current is {current}")]
     VersionConflict { expected: i64, current: i64 },
-    #[error("blocked by {}", .0.iter().map(TaskKey::as_str).collect::<Vec<_>>().join(", "))]
-    BlockedBy(Vec<TaskKey>),
+    #[error("{}", blocked_by(.0))]
+    BlockedBy(Vec<Blocker>),
     #[error("cannot move from {from} to {to}")]
     InvalidTransition { from: Status, to: Status },
     #[error("this needs human review before it can be approved or done")]
@@ -77,5 +100,32 @@ impl Error {
 impl From<ParseError> for Error {
     fn from(e: ParseError) -> Self {
         Error::Invalid(e.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(blockers: &[(&str, Option<Status>)]) -> String {
+        let blockers = blockers.iter().map(|(key, status)| Blocker { key: (*key).into(), status: *status }).collect();
+        Error::BlockedBy(blockers).to_string()
+    }
+
+    #[test]
+    fn blocked_by_offers_a_stacked_claim_only_when_every_blocker_is_known_to_allow_one() {
+        assert_eq!(
+            said(&[("T-1", Some(Status::InReview)), ("T-2", Some(Status::Approved))]),
+            "blocked by T-1 (in_review), T-2 (approved); to build on work still in review, claim it stacked \
+             (`--stacked`, or `stacked: true`)"
+        );
+        assert_eq!(
+            said(&[("T-1", Some(Status::InReview)), ("T-2", Some(Status::Open))]),
+            "blocked by T-1 (in_review), T-2 (open)"
+        );
+        assert_eq!(
+            said(&[("T-1", Some(Status::InReview)), ("(out of scope)", None)]),
+            "blocked by T-1 (in_review), (out of scope)"
+        );
     }
 }

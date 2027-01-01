@@ -79,7 +79,7 @@ impl IntoResponse for ApiError {
         };
         let mut body = ErrorDetail { code: e.code().into(), message: e.to_string(), ..ErrorDetail::default() };
         match e {
-            Error::BlockedBy(keys) => body.blocked_by = Some(keys.iter().map(|k| k.0.clone()).collect()),
+            Error::BlockedBy(blockers) => body.blocked_by = Some(blockers.iter().map(|b| b.key.0.clone()).collect()),
             Error::VersionConflict { current, .. } => body.current_version = Some(*current),
             Error::ClaimHeld { holder, holder_id, expires_at } => {
                 body.holder = Some(holder.clone());

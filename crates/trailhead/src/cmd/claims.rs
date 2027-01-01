@@ -6,8 +6,9 @@ use super::{Ctx, print_json, to_json};
 use crate::client::api_err;
 use crate::output::{short_time, text};
 
-pub(crate) async fn claim(cx: &Ctx, task: &str, ttl: Option<i64>) -> Result<()> {
-    let r = cx.c.api().claim(&TaskKey(task.into()), ttl).await.map_err(api_err)?;
+pub(crate) async fn claim(cx: &Ctx, task: &str, ttl: Option<i64>, stacked: bool) -> Result<()> {
+    let (api, key) = (cx.c.api(), TaskKey(task.into()));
+    let r = if stacked { api.claim_stacked(&key, ttl).await } else { api.claim(&key, ttl).await }.map_err(api_err)?;
     if cx.json {
         print_json(&to_json(&r));
         return Ok(());

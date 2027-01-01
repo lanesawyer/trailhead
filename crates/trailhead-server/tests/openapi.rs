@@ -225,6 +225,21 @@ async fn omitted_fields_are_optional_but_not_nullable() {
     assert!(claim.contains("null"), "{claim}");
 }
 
+#[tokio::test]
+async fn only_a_claim_can_be_stacked() {
+    let doc = fetch_doc().await;
+    let body = |op: &str| {
+        let content = &doc["paths"][format!("/v1/tasks/{{task}}/{op}")]["post"]["requestBody"]["content"];
+        content["application/json"]["schema"].to_string()
+    };
+    assert!(body("claim").contains("ClaimBody"), "{}", body("claim"));
+    assert!(body("renew").contains("RenewBody"), "{}", body("renew"));
+    let schemas = &doc["components"]["schemas"];
+    assert!(schemas["ClaimBody"]["properties"]["stacked"].is_object());
+    assert!(schemas["RenewBody"]["properties"]["ttl"].is_object());
+    assert!(schemas["RenewBody"]["properties"]["stacked"].is_null());
+}
+
 /// A property of a schema with a flattened `Task`, which utoipa emits under `allOf`.
 fn flat_property(schema: &Value, field: &str) -> Value {
     schema["allOf"].as_array().unwrap().iter().find_map(|p| p["properties"].get(field)).cloned().unwrap_or(Value::Null)

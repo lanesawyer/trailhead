@@ -266,6 +266,9 @@ pub struct ClaimArgs {
     task: String,
     /// Lease length in seconds. Defaults to the project's or workspace's TTL (30 minutes).
     ttl: Option<i64>,
+    /// Claim a blocked task to build on work still in review, as with the next PR of a stack. Every unfinished blocker
+    /// must be in_review or approved. Not for a blocker that is a decision someone has yet to make.
+    stacked: Option<bool>,
     /// Act as one of your registered sub-agents (e.g. `researcher` for `<you>/researcher`).
     as_agent: Option<String>,
 }
@@ -757,7 +760,12 @@ impl TrailheadMcp {
         Parameters(a): Parameters<ClaimArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let ctx = attempt!(self.ctx_for(&parts, a.as_agent.as_deref()).await);
-        let r = attempt!(self.state.store.claim(&ctx, &a.task, a.ttl).await);
+        let store = &self.state.store;
+        let r = attempt!(if a.stacked.unwrap_or_default() {
+            store.claim_stacked(&ctx, &a.task, a.ttl).await
+        } else {
+            store.claim(&ctx, &a.task, a.ttl).await
+        });
         let mut out = format!("{}\nclaimed {}", task_line(&r.task), lease(&r.claim));
         if let Some(h) = r.handoff {
             out.push_str(&format!("\n\nlast handoff:\n{}", h.body));

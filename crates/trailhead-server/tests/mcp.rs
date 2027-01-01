@@ -392,6 +392,25 @@ async fn agents_patch_metadata_over_mcp() {
 }
 
 #[tokio::test]
+async fn a_blocked_claim_says_how_to_stack_and_a_stacked_one_works() {
+    let s = start().await;
+    let client = connect(&s.url, &s.agent).await;
+    let lower = json!({"project": "AUTH", "title": "lower layer", "blocks": ["AUTH-1"]});
+    let (err, out) = call(&client, "create_task", lower).await;
+    assert!(!err, "{out}");
+    let (err, out) = call(&client, "update_task", json!({"task": "AUTH-3", "status": "in_review"})).await;
+    assert!(!err, "{out}");
+
+    let (err, out) = call(&client, "claim", json!({"task": "AUTH-1"})).await;
+    assert!(err);
+    assert!(out.contains("blocked by AUTH-3 (in_review)") && out.contains("`stacked: true`"), "{out}");
+
+    let (err, out) = call(&client, "claim", json!({"task": "AUTH-1", "stacked": true})).await;
+    assert!(!err, "{out}");
+    assert!(out.starts_with("AUTH-1 in_progress"), "{out}");
+}
+
+#[tokio::test]
 async fn create_task_lists_possible_duplicates() {
     let s = start().await;
     let client = connect(&s.url, &s.agent).await;

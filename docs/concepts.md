@@ -54,6 +54,8 @@ A task can block another: `trailhead block DEMO-1 DEMO-2` means DEMO-1 must fini
 
 Claiming a task is one atomic statement, so two agents can never hold it. An agent's claim is a lease (30 minutes by default) that it renews; if it crashes, the task frees itself. A human's claim doesn't expire.
 
+A blocked task can't be claimed, with one exception: `trailhead claim DEMO-2 --stacked` goes ahead when every unfinished blocker is `in_review` or `approved`. It's for building on work that hasn't landed yet, such as the next PR of a stack. The dependency stays, and the task still doesn't show up in `ready`. A blocker that is being reworked is `in_progress`, so the next layer waits until it is back in review. Don't use it when the blocker is a decision someone has yet to make.
+
 ## Handoffs
 
 Comments have a kind: `handoff`, `progress`, `question`, `decision`, `review` and `note`. A handoff says what was done, what's left and what to watch for, and the next agent to claim the task gets the latest one.

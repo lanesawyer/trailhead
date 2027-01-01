@@ -20,7 +20,7 @@ Requests and responses are JSON. Tasks are named by key (`AUTH-42`) or UUID, pro
 
 1. `GET /v1/ready?project=KEY&limit=N` lists open, unclaimed, unblocked tasks in active projects, by priority, then due date, then age. Default limit 20.
 2. Read the project brief (`GET /v1/projects/KEY`, field `brief`): goals, conventions, definition of done.
-3. `POST /v1/tasks/KEY-1/claim` with optional `{"ttl": seconds}` (1 to 86400; default the project's `claim_ttl`, else the workspace's, normally 1800). Moves the task to `in_progress` and returns `{task, claim, handoff}`, where `handoff` is the last handoff comment left on it. Read it. Claiming a task you already hold extends the lease. Only an `open` task can be claimed. A human's claim without a `ttl` never expires (`expires_at` is `null`): leases exist so a crashed agent's work comes back, and a person can release a forgotten claim by hand.
+3. `POST /v1/tasks/KEY-1/claim` with optional `{"ttl": seconds, "stacked": bool}` (`ttl` is 1 to 86400; default the project's `claim_ttl`, else the workspace's, normally 1800). Moves the task to `in_progress` and returns `{task, claim, handoff}`, where `handoff` is the last handoff comment left on it. Read it. Claiming a task you already hold extends the lease, whatever its blockers do. `open`, `needs_input` and `in_review` tasks can be claimed. For `stacked`, see Dependencies. A human's claim without a `ttl` never expires (`expires_at` is `null`): leases exist so a crashed agent's work comes back, and a person can release a forgotten claim by hand.
 4. Renew about every third of the TTL: `POST /v1/tasks/KEY-1/renew` (optional `{"ttl"}`). An expired claim is dropped and an `in_progress` task goes back to `open`. `409 claim_lost` on renew means your lease expired or someone else took the task: stop, re-read the task, and claim it again if it is still yours to do. Renewing a claim that never expires, without a `ttl`, changes nothing. `GET /v1/claims` lists the claims you hold.
 5. Comment as you go: `POST /v1/tasks/KEY-1/comments` with `{"kind", "body", "addressed_to"?}`.
 6. Finish: `PATCH /v1/tasks/KEY-1` with `{"status": "done", "handoff": "..."}` (or `in_review`), the handoff saying what changed, what's left and any gotchas. Both are written together or, if the status is refused, neither. Either status releases the claim. To stop without finishing, leave a handoff and `POST /v1/tasks/KEY-1/release`, which returns the task to `open`.
@@ -101,7 +101,7 @@ Agents can turn `require_review` on but not off, and can't archive or unarchive 
 
 ## Dependencies
 
-"Blocked" is computed, never stored: a task is blocked while any blocker is not `done` or `cancelled`. Blocked tasks stay out of `ready`, and claiming one is `409 blocked_by` with the blocker keys in `blocked_by`.
+"Blocked" is computed, never stored: a task is blocked while any blocker is not `done` or `cancelled`. Blocked tasks stay out of `ready`, and claiming one is `409 blocked_by` with the blocker keys in `blocked_by`. When every unfinished blocker is `in_review` or `approved`, claiming with `{"stacked": true}` goes past them, to build on work before it lands (the next PR of a stack). The dependencies stay, so don't remove one to get past it. Don't stack on a decision someone has yet to make. A stacked claim that is refused lists only the blockers in other statuses.
 
 "Changes requested" is computed as well: an `in_review` task has it when its newest `review` comment with a verdict is `request_changes` and no `handoff` comment came after it. The task stays `in_review` (its PR is in the review loop) and the flag says it is the worker's move; claiming it works as for any `in_review` task, a handoff answers it, and releasing a rework returns it to `in_review`. `GET /v1/tasks/KEY` returns `changes_requested` (the verdict comment's id) when set, and `GET /v1/tasks?changes_requested=true` lists them.
 
@@ -158,7 +158,7 @@ Every error is `{"error": {"code", "message", ...}}`. Branch on `code`, which is
 - `claim_held` 409: someone else holds the claim; `holder`, `holder_id`, `expires_at` (`null` if it never expires).
 - `not_claim_holder` 409: you don't hold a claim on this task.
 - `claim_lost` 409: on renew, your claim expired or someone else took the task; claim it again before continuing.
-- `blocked_by` 409: unfinished blockers, listed in `blocked_by`.
+- `blocked_by` 409: unfinished blockers, listed in `blocked_by`; the message gives their statuses and says when a stacked claim would work.
 - `invalid_transition` 409: that status move isn't allowed; `from`, `to`.
 - `dependency_cycle` 409: the dependency would create a cycle.
 - `undo_conflict` 409: something changed after the event; `later_event`.

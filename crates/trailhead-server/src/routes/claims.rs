@@ -15,12 +15,23 @@ use super::{S, optional_body, with_etag};
 
 #[derive(Deserialize, Default, ToSchema)]
 pub(crate) struct ClaimBody {
+    /// Lease length in seconds.
+    ttl: Option<i64>,
+    /// Claim it even though it is blocked, to build on its blockers' work before that lands. Needs every unfinished
+    /// blocker to be `in_review` or `approved`; the dependencies stay.
+    #[serde(default)]
+    stacked: bool,
+}
+
+#[derive(Deserialize, Default, ToSchema)]
+pub(crate) struct RenewBody {
+    /// Lease length in seconds.
     ttl: Option<i64>,
 }
 
 #[utoipa::path(
     post, path = "/v1/tasks/{task}/claim", tag = "claims", params(TaskParam),
-    request_body(content = Option<ClaimBody>, description = "Optional; an empty body uses the default TTL"),
+    request_body(content = Option<ClaimBody>, description = "Optional; an empty body is a plain claim with the default TTL"),
     responses(
         (status = 200, description = "Claimed, with the last handoff", body = ClaimResult, headers(("ETag" = String, description = "The version, quoted, for `If-Match`"))),
         (status = 404, description = "`not_found`", body = ErrorBody),
@@ -33,13 +44,14 @@ pub(crate) async fn claim(
     Path(t): Path<String>,
     b: axum::body::Bytes,
 ) -> ApiResult<Response> {
-    let res = s.store.claim(&ctx, &t, optional_body::<ClaimBody>(&b)?.ttl).await?;
+    let ClaimBody { ttl, stacked } = optional_body(&b)?;
+    let res = if stacked { s.store.claim_stacked(&ctx, &t, ttl).await } else { s.store.claim(&ctx, &t, ttl).await }?;
     Ok(with_etag(res.task.version, res))
 }
 
 #[utoipa::path(
     post, path = "/v1/tasks/{task}/renew", tag = "claims", params(TaskParam),
-    request_body(content = Option<ClaimBody>, description = "Optional; an empty body uses the default TTL"),
+    request_body(content = Option<RenewBody>, description = "Optional; an empty body uses the default TTL"),
     responses(
         (status = 200, description = "The extended claim", body = Claim),
         (status = 404, description = "`not_found`", body = ErrorBody),
@@ -52,7 +64,7 @@ pub(crate) async fn renew(
     Path(t): Path<String>,
     b: axum::body::Bytes,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.store.renew(&ctx, &t, optional_body::<ClaimBody>(&b)?.ttl).await?)))
+    Ok(Json(json!(s.store.renew(&ctx, &t, optional_body::<RenewBody>(&b)?.ttl).await?)))
 }
 
 #[utoipa::path(

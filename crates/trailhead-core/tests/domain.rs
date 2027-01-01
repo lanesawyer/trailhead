@@ -76,9 +76,125 @@ async fn ready_queue_orders_and_filters() {
     assert_eq!(env.ready_keys().await, [undated.key.clone(), low.key.clone()]);
 
     let err = env.store.claim(&agent, &urgent.key, None).await.unwrap_err();
-    assert!(matches!(err, Error::BlockedBy(ref k) if k == std::slice::from_ref(&low.key)));
+    assert!(matches!(err, Error::BlockedBy(ref b) if b.len() == 1 && b[0].key == low.key));
     env.store.update_task(&env.human, &low.key, status(Status::Cancelled), None).await.unwrap();
     assert_eq!(env.ready_keys().await, [urgent.key.clone(), undated.key.clone()]);
+}
+
+/// `lower` blocking `upper`, with `lower` in `lower_is`.
+async fn stack(env: &Env, lower_is: Status) -> (TaskKey, TaskKey) {
+    let lower = env.task("lower layer").await.key;
+    let upper = env.task("upper layer").await.key;
+    env.store.add_dependency(&env.human, &lower, &upper).await.unwrap();
+    if lower_is == Status::Approved {
+        env.store.update_task(&env.human, &lower, status(Status::InReview), None).await.unwrap();
+    }
+    env.store.update_task(&env.human, &lower, status(lower_is), None).await.unwrap();
+    (lower, upper)
+}
+
+fn blocked_by<T: std::fmt::Debug>(r: trailhead_core::Result<T>) -> Vec<TaskKey> {
+    match r {
+        Err(Error::BlockedBy(blockers)) => blockers.into_iter().map(|b| b.key).collect(),
+        other => panic!("expected blocked_by, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_stacked_claim_goes_past_blockers_in_review_or_approved() {
+    let env = Env::new().await;
+    let agent = env.agent("a").await;
+    for lower_is in [Status::InReview, Status::Approved] {
+        let (lower, upper) = stack(&env, lower_is).await;
+        assert_eq!(blocked_by(env.store.claim(&agent, &upper, None).await), std::slice::from_ref(&lower));
+        let untouched = env.store.task_detail(&env.human, &upper).await.unwrap();
+        assert_eq!((untouched.task.status, untouched.claim.is_none()), (Status::Open, true));
+        assert!(!env.ready_keys().await.contains(&upper), "stacking doesn't put it in the ready queue");
+
+        let claimed = env.store.claim_stacked(&agent, &upper, None).await.unwrap();
+        assert_eq!((claimed.task.status, claimed.claim.holder_id), (Status::InProgress, agent.actor_id()));
+        assert_eq!(env.store.task_detail(&env.human, &upper).await.unwrap().blocked_by, [lower]);
+    }
+}
+
+#[tokio::test]
+async fn a_plain_claim_goes_ahead_once_every_blocker_is_finished() {
+    let env = Env::new().await;
+    let agent = env.agent("a").await;
+    for lower_is in [Status::Done, Status::Cancelled] {
+        let (_, upper) = stack(&env, lower_is).await;
+        let claimed = env.store.claim(&agent, &upper, None).await.unwrap();
+        assert_eq!((claimed.task.status, claimed.claim.holder_id), (Status::InProgress, agent.actor_id()));
+    }
+}
+
+#[tokio::test]
+async fn a_stacked_claim_is_refused_by_the_blockers_not_up_for_review() {
+    let env = Env::new().await;
+    let agent = env.agent("a").await;
+    for lower_is in [Status::Open, Status::InProgress, Status::NeedsInput] {
+        let (lower, upper) = stack(&env, lower_is).await;
+        assert_eq!(blocked_by(env.store.claim_stacked(&agent, &upper, None).await), [lower]);
+    }
+
+    let (in_review, upper) = stack(&env, Status::InReview).await;
+    let open = env.task("not started").await.key;
+    env.store.add_dependency(&env.human, &open, &upper).await.unwrap();
+    assert_eq!(blocked_by(env.store.claim(&agent, &upper, None).await), [in_review, open.clone()]);
+    assert_eq!(blocked_by(env.store.claim_stacked(&agent, &upper, None).await), [open]);
+    assert_eq!(env.store.get_task(&env.human, &upper).await.unwrap().status, Status::Open);
+}
+
+#[tokio::test]
+async fn reworks_and_stacked_claims() {
+    let env = Env::new().await;
+    let agent = env.agent("a").await;
+    let changes = || NewComment::review(Verdict::RequestChanges, "fix it");
+    let (lower, upper) = stack(&env, Status::InReview).await;
+
+    // Changes requested on both layers: the upper one's rework is claimed stacked.
+    env.store.add_comment(&env.human, &lower, changes()).await.unwrap();
+    env.store.update_task(&env.human, &upper, status(Status::InReview), None).await.unwrap();
+    env.store.add_comment(&env.human, &upper, changes()).await.unwrap();
+    assert_eq!(blocked_by(env.store.claim(&agent, &upper, None).await), std::slice::from_ref(&lower));
+    env.store.claim_stacked(&agent, &upper, None).await.unwrap();
+    env.store.release(&agent, &upper).await.unwrap();
+
+    // Once someone takes the lower layer's rework, the layer above waits for it.
+    env.store.claim(&env.agent("b").await, &lower, None).await.unwrap();
+    assert_eq!(blocked_by(env.store.claim_stacked(&agent, &upper, None).await), [lower]);
+}
+
+#[tokio::test]
+async fn a_stacked_claim_keeps_the_other_rules_of_a_claim() {
+    let env = Env::new().await;
+    let (a, b) = (env.agent("a").await, env.agent("b").await);
+    let free = env.task("nothing to stack on").await.key;
+    assert_eq!(env.store.claim_stacked(&a, &free, None).await.unwrap().task.status, Status::InProgress);
+
+    let (_, upper) = stack(&env, Status::InReview).await;
+    env.store.claim_stacked(&a, &upper, None).await.unwrap();
+    assert!(matches!(env.store.claim_stacked(&b, &upper, None).await, Err(Error::ClaimHeld { .. })));
+}
+
+#[tokio::test]
+async fn a_holder_claims_again_whatever_the_blockers_do_until_the_lease_lapses() {
+    let env = Env::new().await;
+    let agent = env.agent("a").await;
+    let (lower, upper) = stack(&env, Status::InReview).await;
+    let first = env.store.claim_stacked(&agent, &upper, Some(60)).await.unwrap().claim;
+    env.store.update_task(&env.human, &lower, status(Status::InProgress), None).await.unwrap();
+
+    env.advance(30);
+    let again = env.store.claim(&agent, &upper, Some(60)).await.unwrap().claim;
+    assert!(again.expires_at > first.expires_at);
+    env.advance(20);
+    let stacked = env.store.claim_stacked(&agent, &upper, Some(60)).await.unwrap().claim;
+    assert!(stacked.expires_at > again.expires_at);
+
+    env.advance(90);
+    env.store.update_task(&env.human, &lower, status(Status::InReview), None).await.unwrap();
+    assert_eq!(blocked_by(env.store.claim(&agent, &upper, None).await), [lower]);
 }
 
 #[tokio::test]

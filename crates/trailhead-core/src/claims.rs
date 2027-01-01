@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::comments::latest_handoff;
 use crate::db::{collect, first, fmt_ts, get_enum, get_opt_ts, get_ts, get_uuid, json_ids, opt_ts_value};
 use crate::deps::{unfinished_blockers, visible_key};
-use crate::error::{Error, Result};
+use crate::error::{Blocker, Error, Result};
 use crate::identity::{is_descendant, load_workspace};
 use crate::projects::{load_project, validate_ttl};
 use crate::store::{Ctx, EventIn, Store, Tx};
@@ -53,6 +53,10 @@ pub(crate) async fn claim_held(conn: &Connection, c: &Claim) -> Error {
         holder_id: id,
         expires_at: c.expires_at.map(fmt_ts),
     }
+}
+
+fn visible_blocker(ctx: &Ctx, task: &Task) -> Blocker {
+    Blocker { key: visible_key(ctx, task), status: ctx.in_scope(task.project_id).then_some(task.status) }
 }
 
 pub(crate) async fn live_claim(conn: &Connection, task_id: Uuid, now: Timestamp) -> Result<Option<Claim>> {
@@ -204,6 +208,16 @@ impl Store {
     /// Takes a lease on a task and moves it to `in_progress`. Claiming a task you
     /// already hold extends the lease.
     pub async fn claim(&self, ctx: &Ctx, task: &str, ttl: Option<i64>) -> Result<ClaimResult> {
+        self.take_claim(ctx, task, ttl, false).await
+    }
+
+    /// [`Store::claim`], going past unfinished blockers that are all in review or approved, to build on their work
+    /// before it lands. The dependencies stay.
+    pub async fn claim_stacked(&self, ctx: &Ctx, task: &str, ttl: Option<i64>) -> Result<ClaimResult> {
+        self.take_claim(ctx, task, ttl, true).await
+    }
+
+    async fn take_claim(&self, ctx: &Ctx, task: &str, ttl: Option<i64>, stacked: bool) -> Result<ClaimResult> {
         self.write(ctx, async |tx| {
             let task = find_task(&tx.conn, ctx, task, false).await?;
             reap_expired(tx, Some(task.id)).await?;
@@ -222,9 +236,13 @@ impl Store {
             if !claimable {
                 return Err(Error::InvalidTransition { from: task.status, to: Status::InProgress });
             }
-            let blockers = unfinished_blockers(&tx.conn, task.id).await?;
-            if !blockers.is_empty() {
-                return Err(Error::BlockedBy(blockers.iter().map(|t| visible_key(ctx, t)).collect()));
+            // As with `renew`, a blocker that moves after the claim doesn't take the task from its holder.
+            if !mine {
+                let mut blockers = unfinished_blockers(&tx.conn, task.id).await?;
+                blockers.retain(|b| !(stacked && b.status.can_stack_on()));
+                if !blockers.is_empty() {
+                    return Err(Error::BlockedBy(blockers.iter().map(|b| visible_blocker(ctx, b)).collect()));
+                }
             }
             let expires_at = expiry(tx, &task, ttl).await?;
             // The WHERE guard makes the claim itself atomic: a live claim held by

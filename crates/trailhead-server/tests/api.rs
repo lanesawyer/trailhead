@@ -105,6 +105,26 @@ async fn users_lists_the_workspaces_people() {
 }
 
 #[tokio::test]
+async fn a_claim_is_stacked_only_when_the_body_says_so() {
+    let api = Api::new().await;
+    api.seed().await;
+    api.as_human("POST", "/v1/tasks", Some(json!({"project": "AUTH", "title": "lower"}))).await;
+    api.as_human("POST", "/v1/tasks", Some(json!({"project": "AUTH", "title": "upper", "blocked_by": ["AUTH-1"]})))
+        .await;
+    api.as_human("PATCH", "/v1/tasks/AUTH-1", Some(json!({"status": "in_review"}))).await;
+
+    for plain in [None, Some(json!({})), Some(json!({"ttl": 600})), Some(json!({"stacked": false}))] {
+        let r = api.as_human("POST", "/v1/tasks/AUTH-2/claim", plain.clone()).await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{plain:?}: {}", r.body);
+        assert_eq!(r.body["error"]["blocked_by"], json!(["AUTH-1"]));
+        assert!(r.body["error"]["message"].as_str().unwrap().contains("`stacked: true`"), "{}", r.body);
+    }
+    let r = api.as_human("POST", "/v1/tasks/AUTH-2/claim", Some(json!({"stacked": true}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["task"]["status"], "in_progress");
+}
+
+#[tokio::test]
 async fn agent_lifecycle_over_http() {
     let api = Api::new().await;
     api.seed().await;
@@ -134,6 +154,8 @@ async fn agent_lifecycle_over_http() {
     assert_eq!(r.status, StatusCode::CONFLICT);
     assert_eq!(r.body["error"]["code"], "blocked_by");
     assert_eq!(r.body["error"]["blocked_by"], json!(["AUTH-1"]));
+    let message = r.body["error"]["message"].as_str().unwrap();
+    assert_eq!(message, "blocked by AUTH-1 (open)");
 
     let r = api.call(Some(&secret), "POST", "/v1/tasks/auth-1/claim", Some(json!({"ttl": 600})), &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
